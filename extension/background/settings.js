@@ -29,6 +29,7 @@ export const GLOBAL_DEFAULTS = {
   reduceLanguage: true, //        Prevent sites from fingerprinting me based on my language
   autoRegionalLists: true, //     Enable the regional list for the browser language, like Brave
   twitchAdblock: true, //         Dedicated Twitch video & display ad blocking (TwitchAdSolutions vaft)
+  xAds: true, //                  Hide promoted posts on X
   noPings: true, //               Disable hyperlink auditing and Chrome's ad APIs (Brave removes both)
   // Optional, off by default
   webrtc: false, //               Hide local/VPN-bypassing IP addresses from WebRTC
@@ -49,7 +50,7 @@ export const GLOBAL_DEFAULTS = {
 // Features Brave Shields doesn't have: gone in the plain edition, so nothing can
 // turn them on (unknown keys are ignored everywhere).
 export const PLUS_SITE = ['popups', 'scripts3p', 'frames3p', 'fonts']
-export const PLUS_GLOBAL = ['twitchAdblock', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish', 'googleAi', 'googlePaa', 'googleAiTab']
+export const PLUS_GLOBAL = ['twitchAdblock', 'xAds', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish', 'googleAi', 'googlePaa', 'googleAiTab']
 if (!PLUS) {
   for (const k of PLUS_SITE) delete SITE_DEFAULTS[k]
   for (const k of PLUS_GLOBAL) delete GLOBAL_DEFAULTS[k]

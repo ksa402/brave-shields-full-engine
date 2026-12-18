@@ -24,6 +24,7 @@
       <span class="chev">›</span>
     </button>
     <ul id="blockedList" class="blocked" hidden></ul>
+    <p id="xNote" class="muted" data-i18n="xNote" hidden></p>
 
     <div class="tools">
       <button class="btn" id="pick" data-i18n="pick"></button>
@@ -36,13 +37,16 @@
         <select id="reportKind">
           <option value="ad" data-i18n="kind_ad"></option>
           <option value="broken" data-i18n="kind_broken"></option>
-          <option value="popup" data-i18n="kind_popup"></option>
+          <option value="popup" data-plus data-i18n="kind_popup"></option>
           <option value="cookie" data-i18n="kind_cookie"></option>
           <option value="other" data-i18n="kind_other"></option>
         </select></label>
       <label><span data-i18n="reportAddress"></span><input type="url" id="reportAddress" dir="ltr" required></label>
-      <p class="muted" data-i18n="reportNote"></p>
-      <button class="btn primary" data-i18n="reportOpen"></button>
+      <label id="reportTextRow"><span data-i18n="reportText"></span><textarea id="reportText" rows="2" maxlength="1000"></textarea></label>
+      <p class="muted" id="reportNote"></p>
+      <button class="btn primary" id="reportSend"></button>
+      <a href="#" id="reportGithub" data-i18n="reportGithub"></a>
+      <p id="reportResult" role="status" hidden></p>
     </form>
 
     <details id="advanced" open>

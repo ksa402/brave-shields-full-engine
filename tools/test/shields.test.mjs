@@ -136,6 +136,20 @@ assert.ok(!googleCss('https://www.google.com/search?udm=50&q=x', { googleAi: tru
 assert.ok(/^[\x00-\x7f]*$/.test(googleCss('https://www.google.com/search', G)) && !/overview|:contains|has-text/i.test(googleCss('https://www.google.com/search', G)))
 ok('Google clean-up: only on Google Search, never based on text')
 
+// --- promoted posts on X
+const { xCss, xResources, isXHost } = await imp('shared/x.js')
+for (const h of ['x.com', 'twitter.com', 'mobile.twitter.com']) assert.ok(isXHost(h), h)
+for (const h of ['netflix.com', 'x.com.evil.example', 'platform.twitter.com', 'ax.com']) assert.ok(!isXHost(h), h)
+assert.ok(xCss('https://x.com/home', { adblock: 'standard' }, { xAds: true }).includes('impression-pixel'))
+for (const a of [['https://x.com/', { adblock: 'off' }, { xAds: true }], ['https://x.com/', { adblock: 'standard' }, { xAds: false }], ['https://a.com/', { adblock: 'standard' }, { xAds: true }]]) assert.equal(xCss(...a), '')
+const call = (arg) => `try {\nprune("${arg}")\n} catch ( e ) { }`
+const xr = { hide_selectors: ['.promotion', '.other'], procedural_actions: [], injected_script: call('a.promotedMetadata') + '\n' + call('keep') }
+assert.equal(xResources(xr, 'https://x.com/', {}), xr)
+const xoff = xResources(xr, 'https://x.com/', { xAds: false })
+assert.deepEqual(xoff.hide_selectors, ['.other'])
+assert.ok(!xoff.injected_script.includes('promoted') && xoff.injected_script.includes(call('keep')))
+ok('X: promoted posts, and the switch lets them back')
+
 // --- updates
 const U = await imp('shared/updater.js')
 const { PACKAGE } = await imp('shared/package.js')
@@ -192,6 +206,20 @@ assert.deepEqual(['template', 'title', 'url', 'kind', 'package', 'browser'].map(
 const form = fs.readFileSync(path.join(root, '.github/ISSUE_TEMPLATE/site_breakage.yml'), 'utf8')
 for (const k of ['url', 'kind', 'settings', 'package', 'browser']) assert.ok(form.includes('id: ' + k), k)
 assert.equal(browserName('Mozilla/5.0 (X11) Gecko/20100101 Firefox/162.0'), 'Firefox 162.0')
+const { sendReport, canSend } = await imp('popup/report.js')
+assert.equal(canSend(''), false)
+let sent
+globalThis.fetch = async (url, o) => { sent = { url, body: JSON.parse(o.body) }; return new Response('{"success":true}') }
+await sendReport({ address: 'https://a.com/p', kind: 'ad', text: ' hi ', settings: { shields: true }, version: '1', ua: '' }, 'KEY')
+assert.equal(sent.url, 'https://api.web3forms.com/submit')
+assert.deepEqual([sent.body.access_key, sent.body.address, sent.body.details], ['KEY', 'https://a.com/p', 'hi'])
+globalThis.fetch = async () => new Response('{"success":false,"message":"no"}', { status: 429 })
+await assert.rejects(sendReport({ address: 'https://a.com/p', kind: 'ad', settings: {}, version: '1', ua: '' }, 'KEY'), /no/)
+globalThis.fetch = realFetch
+for (const f of ['options/options.html', 'popup/popup.html']) {
+  const ids = [...fs.readFileSync(path.join(root, 'extension', f), 'utf8').matchAll(/ id="([^"]+)"/g)].map((m) => m[1])
+  assert.equal(new Set(ids).size, ids.length, f + ' has a repeated id')
+}
 ok('reports: query strings left out, every field exists in the issue form')
 
 // --- packaged scriptlets cover what Brave's engine asks for

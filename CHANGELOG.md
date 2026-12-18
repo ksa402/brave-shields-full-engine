@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Plus: a switch for ads on X / Twitter, on by default. Brave's lists already cut promoted posts out of the timeline. This also hides any that still get drawn, in every language, and lets you turn it off.
+- The panel says on X that promoted posts aren't part of the blocked counter.
+
+### Fixed
+- **Block element** drew its outline away from the element on sites that zoom or scale their whole page. The outline now also follows the element while you scroll.
+- Update messages on the settings page showed up next to the filter lists' button instead of under Updates.
+- `brave` edition: the report form offered "A popup got through", although that edition doesn't block popups.
+
 ## [0.6.0] - 2026-12-19
 
 ### Added

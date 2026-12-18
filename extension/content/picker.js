@@ -48,7 +48,7 @@
   // Built node by node: innerHTML is refused on pages that enforce Trusted Types
   const style = make('style', '', `
     .layer{position:fixed;inset:0;cursor:crosshair}
-    .box{position:fixed;border:2px solid #fb542b;background:#fb542b33;pointer-events:none;border-radius:3px}
+    .box{position:fixed;box-sizing:border-box;border:2px solid #fb542b;background:#fb542b33;pointer-events:none;border-radius:3px}
     .panel{position:fixed;bottom:16px;inset-inline-end:16px;width:min(380px,calc(100vw - 32px));box-sizing:border-box;background:#17181c;color:#eceef2;font:13px/1.5 system-ui,"Segoe UI",Tahoma,sans-serif;border-radius:10px;padding:12px;box-shadow:0 6px 24px #0008}
     input{width:100%;box-sizing:border-box;margin:8px 0 4px;padding:7px;font:12px ui-monospace,Consolas,monospace;direction:ltr;background:#212329;color:inherit;border:1px solid #3a3d45;border-radius:6px}
     .row{display:flex;gap:6px;align-items:center;margin-top:8px}.count{color:#9aa1ad;margin-inline-end:auto}.end{justify-content:flex-end}
@@ -82,14 +82,27 @@
   let level = 0
 
   const at = (x, y) => document.elementsFromPoint(x, y).find((e) => e !== host && e !== document.documentElement && e !== document.body)
+  // Some sites zoom, scale or shift the whole page (html{zoom:1.2}), and our UI
+  // with it. A probe of known size tells how to undo that for the boxes.
+  let drawn = []
   function draw (els) {
-    boxes.replaceChildren(...els.slice(0, 50).map((el) => {
+    drawn = els.slice(0, 50)
+    const probe = make('div')
+    probe.style.cssText = 'position:fixed;left:0;top:0;width:100px;height:100px;visibility:hidden'
+    boxes.replaceChildren(probe)
+    const o = probe.getBoundingClientRect()
+    const sx = o.width / 100 || 1
+    const sy = o.height / 100 || 1
+    boxes.replaceChildren(...drawn.map((el) => {
       const r = el.getBoundingClientRect()
       const b = make('div', 'box')
-      b.style.cssText = `left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px`
+      b.style.cssText = `left:${(r.left - o.left) / sx}px;top:${(r.top - o.top) / sy}px;width:${r.width / sx}px;height:${r.height / sy}px`
       return b
     }))
   }
+  // keep the boxes on their elements while the page scrolls or changes size
+  let redraw = 0
+  const follow = () => { redraw ||= requestAnimationFrame(() => { redraw = 0; draw(drawn.filter((e) => e.isConnected)) }) }
   function refresh () {
     let els = null
     try { if (input.value.trim()) els = [...document.querySelectorAll(input.value)].filter((e) => e !== host) } catch {}
@@ -113,6 +126,9 @@
   const onKey = (e) => { if (e.key === 'Escape') { e.stopImmediatePropagation(); e.preventDefault(); close() } }
   function close () {
     window.removeEventListener('keydown', onKey, true)
+    window.removeEventListener('scroll', follow, true)
+    window.removeEventListener('resize', follow)
+    cancelAnimationFrame(redraw)
     host.remove()
     delete self.__shieldsPickerClose
   }
@@ -135,5 +151,7 @@
     close()
   })
   window.addEventListener('keydown', onKey, true)
+  window.addEventListener('scroll', follow, true)
+  window.addEventListener('resize', follow)
   document.documentElement.append(host)
 })()

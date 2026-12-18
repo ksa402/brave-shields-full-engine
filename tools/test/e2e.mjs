@@ -58,6 +58,7 @@ function handler (scheme) {
     if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
     if (u.pathname === '/signin') return send('text/html', page(`<div style="height:300px">x</div><script>document.addEventListener("click",()=>window.open(decodeURIComponent(${JSON.stringify(encodeURIComponent(u.searchParams.get('to')))})))</script>`))
+    if (u.pathname === '/zoomed') return send('text/html', page('<div class="promo-box" style="height:100px;width:200px;margin:40px 60px">ad</div><div style="height:3000px">', `<style>html{${u.searchParams.get('css')}}</style>`).replace('<!doctype html>', '<!doctype html><html dir="rtl">'))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
       const [ai, all, ask, dir] = { ar: ['\u0648\u0636\u0639 AI', '\u0627\u0644\u0643\u0644', '\u0623\u0633\u0626\u0644\u0629 \u0623\u062e\u0631\u0649', 'rtl'], ja: ['AI \u30e2\u30fc\u30c9', '\u3059\u3079\u3066', '\u95a2\u9023\u3059\u308b\u8cea\u554f', 'ltr'] }[u.searchParams.get('hl')] || ['AI Mode', 'All', 'People also ask', 'ltr']
@@ -67,6 +68,15 @@ function handler (scheme) {
         <div><div id="paa" data-initq="x"><h2>${ask}</h2><div class="related-question-pair"><span id="q">q</span>${answer('ai-in-paa')}</div></div></div>
         <div id="r1"><a href="https://site.example/"><h3>Result</h3></a></div></div></div></div></div></div>`))
     }
+    if (u.hostname === 'x.com' && u.pathname === '/home') {
+      const cell = (id, post) => `<div data-testid="cellInnerDiv"><div><div><div id="${id}">${post}</div></div></div></div>`
+      const post = (inside) => `<article data-testid="tweet">post ${inside}</article>`
+      const pixel = '<div data-testid="left-impression-pixel"></div>'
+      return send('text/html', page(`<div data-testid="primaryColumn">${cell('post', post('<time>1h</time>'))}${cell('video', post('<div data-testid="placementTracking">video</div>'))}
+        ${cell('ad', `<div data-testid="placementTracking">${pixel}${post('Ad')}</div>`)}${cell('ad-from', `<div data-testid="placementTracking">${post('<a>Ad from shop.example</a>')}</div>`)}</div>
+        <script>const count=(j)=>j.data.home.home_timeline_urt.instructions[0].entries.length;addEventListener('load',()=>setTimeout(()=>{fetch('/i/api/graphql/x/HomeTimeline').then((r)=>r.json()).then((j)=>{window.viaFetch=count(j)});const x=new XMLHttpRequest();x.open('GET','/i/api/graphql/x/HomeTimeline');x.onload=()=>{window.viaXhr=count(JSON.parse(x.responseText))};x.send()},300))</script>`))
+    }
+    if (u.pathname.endsWith('/HomeTimeline')) return send('application/json', JSON.stringify({ data: { home: { home_timeline_urt: { instructions: [{ entries: [{ content: { itemContent: { a: 1 } } }, { content: { itemContent: { promotedMetadata: { b: 1 } } } }] }] } } } }))
     if (u.pathname.endsWith('.png')) return send('image/png', '')
     send('text/html', page('ok'))
   }
@@ -329,6 +339,20 @@ try {
     await reset()
   }
 
+  // ---- promoted posts on X
+  {
+    const shown = (q) => q.run(`['post', 'video', 'ad', 'ad-from'].filter((id) => document.getElementById(id)?.getClientRects().length).join()`)
+    const entries = async (q) => { await until(() => q.run('!!(window.viaFetch && window.viaXhr)'), 5000); return q.run('[window.viaFetch, window.viaXhr].join()') }
+    p = await open('https://x.com/home')
+    check("X: promoted posts cut out of the timeline data (Brave's lists)", await entries(p) === '1,1', await entries(p))
+    if (plus) {
+      check('... a drawn one is hidden, ordinary posts stay', await until(async () => await shown(p) === 'post,video', 4000), await shown(p))
+      await p.close(); await msg({ type: 'setGlobal', patch: { xAds: false } }); p = await open('https://x.com/home')
+      check('... and they are back when the option is off', await entries(p) === '2,2' && await shown(p) === 'post,video,ad,ad-from', [await entries(p), await shown(p)])
+    }
+    await p.close(); await reset()
+  }
+
   // ---- page scripts under a strict CSP
   await msg({ type: 'setGlobal', patch: { customFilters: 'news.example##+js(set-constant, shieldsTest, true)\n||news.example^$removeparam=junk\n' } })
   p = await open('https://news.example/csp')
@@ -397,6 +421,28 @@ try {
   await p.close()
 
   // ---- element picker
+  if (!ff) {
+    // the outline has to sit on the element, whatever the site does to its page
+    for (const css of ['', 'zoom:1.2', 'zoom:.8', 'transform-origin:top;transform:scale(1.1) translateX(-30px)']) {
+      const address = 'https://news.example/zoomed?css=' + encodeURIComponent(css)
+      p = await open(address)
+      await msg({ type: 'startPicker', tabId: await ui.run(`chrome.tabs.query({}).then((l) => l.find((t) => t.url === ${JSON.stringify(address)}).id)`), mode: 'block' })
+      const rect = () => p.run('(({ left, top, width, height }) => [left, top, width, height])(document.querySelector(".promo-box").getBoundingClientRect())')
+      const box = async () => {
+        const { root: dom } = await p.send('DOM.getDocument', { depth: -1, pierce: true })
+        const find = (node) => { if (node.attributes?.includes('box')) return node; for (const k of [...(node.children || []), ...(node.shadowRoots || [])]) { const r = find(k); if (r) return r } }
+        const { object } = await p.send('DOM.resolveNode', { nodeId: find(dom).nodeId })
+        return (await p.send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true, functionDeclaration: 'function () { const r = this.getBoundingClientRect(); return [r.left, r.top, r.width, r.height] }' })).result.value
+      }
+      const same = async () => { const [a, b] = [await rect(), await box()]; return a.every((v, i) => Math.abs(v - b[i]) < 1.5) }
+      const r = await rect()
+      await sleep(300); await click(p, r[0] + r[2] / 2, r[1] + r[3] / 2)
+      const placed = await until(same, 3000)
+      await p.run('scrollTo(0, 35)')
+      check(`picker outline on the element, also after scrolling (${css || 'plain page'})`, placed && await until(same, 3000), [placed, await rect(), await box().catch(String)])
+      await p.close()
+    }
+  }
   p = await open('https://news.example/pick')
   const tabId = ff ? await msg({ type: '__tab', url: 'https://news.example/pick' }) : await ui.run('chrome.tabs.query({url: "https://news.example/pick"}).then((t) => t[0].id)')
   check('picker starts', await msg({ type: 'startPicker', tabId, mode: 'block' }) === true)
@@ -436,7 +482,7 @@ try {
     // a folder that isn't the extension's own must be refused and left alone
     await o.run(`navigator.storage.getDirectory().then(async (d) => { const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: chrome.runtime.getManifest().name })); await w.close(); window.showDirectoryPicker = async () => d; document.getElementById('installUpdate').click() })`)
     const names = 'navigator.storage.getDirectory().then(async (d) => { const n = []; for await (const k of d.keys()) n.push(k); return n.join() })'
-    check('wrong folder refused, nothing left in it', await until(() => o.run('/folder/.test(document.getElementById("updateResult").textContent)')) && await o.run(names) === 'manifest.json', await o.run('document.getElementById("updateResult").textContent'))
+    check('wrong folder refused, nothing left in it', await until(() => o.run('/folder/.test(document.getElementById("appUpdateResult").textContent)')) && await o.run(names) === 'manifest.json', await o.run('document.getElementById("appUpdateResult").textContent'))
     await o.close()
     const q = await open('https://news.example/ads?secret=1')
     const tid = await ui.run('chrome.tabs.query({}).then((t) => t.find((x) => x.url.includes("secret=1")).id)')

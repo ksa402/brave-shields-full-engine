@@ -25,6 +25,7 @@ import { SCRIPTLETS } from './scriptlets.js'
 import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
+import { xCss, xResources } from '../shared/x.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -288,7 +289,7 @@ chrome.webNavigation.onCompleted.addListener((d) => {
 function cosmeticFor (frameUrl, topUrl, frameId, s) {
   if (s.adblock === 'off' || !engine.ready) return null
   const aggressive = s.adblock === 'aggressive'
-  const res = JSON.parse(engine.shields.url_cosmetic_resources(frameUrl, aggressive))
+  const res = xResources(JSON.parse(engine.shields.url_cosmetic_resources(frameUrl, aggressive)), frameUrl, settings.global)
   const site = etld1(frameUrl)
   const label = site.split('.')[0]
   const crossOriginToTop = frameId !== 0 && (() => { try { return new URL(frameUrl).origin !== new URL(topUrl).origin } catch { return true } })()
@@ -326,7 +327,7 @@ async function frameConfig (tabId, frameId, frameUrl) {
     skipMainWorldProtections: true, // see runInPage()
     skipTwitchVaft: true, // MV3 injects twitch/vaft.js directly via registered MAIN-world content script
     twitchAdblock: twitch,
-    pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) : ''),
+    pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
     farbling: s.fingerprinting === 'off'
       ? null
       : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') },

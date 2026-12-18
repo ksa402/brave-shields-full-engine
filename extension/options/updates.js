@@ -21,7 +21,7 @@ function render () {
   $('updateHelp').textContent = !self ? t('updateManual') : folder ? '' : t('updatePick')
 }
 
-const say = (text) => { $('updateResult').textContent = text }
+const say = (text) => { $('appUpdateResult').textContent = text }
 
 async function chooseFolder () {
   const dir = await showDirectoryPicker({ mode: 'readwrite', id: 'shields' })

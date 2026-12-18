@@ -21,4 +21,4 @@ textarea { width: 100%; min-height: 160px; font: 12px/1.5 ui-monospace, Consolas
 a.btn { display: inline-block; text-decoration: none; }
 .link { color: var(--accent); margin-inline-start: 10px; }
 [hidden] { display: none !important; }
-#updateResult:empty { display: none; }
+#updateResult:empty, #appUpdateResult:empty { display: none; }

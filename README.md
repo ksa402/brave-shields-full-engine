@@ -74,6 +74,7 @@ Filter lists don't wait for this. They update on their own every 24 hours.
 | Block ads and trackers, with Brave's Standard and Aggressive modes | ✅ | ✅ |
 | Hide the empty spaces ads leave behind, using Brave's own script | ✅ | ✅ |
 | Block YouTube ads, with the rules in Brave's lists | ✅ | ✅ |
+| Remove ads (promoted posts) on X / Twitter, with the rules in Brave's lists | ✅ | ✅ |
 | Hide cookie notices and "get our app" banners | ✅ | ✅ |
 | Close popunders, the ad tabs that open when you click anywhere | — | ✅ |
 | Block Twitch ads | — | ✅ |
@@ -113,6 +114,7 @@ The interface is in English and Arabic, following your browser.
 
 - **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. Tabs you open from the browser's right-click menu, and sign-in and payment windows, are never touched. If it ever closes one you wanted, open it from the blocked list in the panel. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
 - **Google Search.** The options go by the page's structure, not its words, so they work in any language. They hide the AI answer on your side. Google may still generate it.
+- **X / Twitter.** Promoted posts are taken out of the timeline itself, so they don't show up in the blocked counter.
 - **Twitch** uses the [TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions) script.
 
 <details>
@@ -150,6 +152,42 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 | Popunder blocking | ✅ | ❌ |
 | YouTube | Brave's and uBO's scriptlets | Its own dedicated scripts |
 | Twitch | TwitchAdSolutions | TwitchAdSolutions-based |
+
+### With [uBlock Origin](https://github.com/gorhill/uBlock)
+
+uBlock Origin is the more mature blocker, and much of what this project blocks comes from its filters and scriptlets. If blocking is all you want and your browser still runs it, it's the safer choice. This project is for people who want Brave Shields' privacy features along with the blocking. Use one or the other, not both.
+
+| | This project (Plus) | uBlock Origin |
+|---|---|---|
+| Regular Chrome | ✅ MV3 package | ❌ Removed from the Chrome Web Store in August 2026. [uBO Lite](https://github.com/uBlockOrigin/uBOL-home) is the MV3 version, with fewer features |
+| Firefox | ✅ | ✅ Works best there |
+| Live request log, for finding which rule did what | ❌ | ✅ |
+| Dynamic filtering, per site and per domain | Only switches for third-party scripts, frames and fonts | ✅ Full matrix |
+| Trackers hidden behind a site's own address (CNAME) | ❌ | ✅ Firefox |
+| Filtering a page's HTML before it loads | ❌ | ✅ Firefox |
+| Block or remove an element by clicking it | ✅ | ✅ |
+| Skip tracking redirects, strip tracking parameters | ✅ Brave's rules | ✅ Through filters |
+| Randomized fingerprint (farbling) | ✅ | ❌ Not a goal of the project |
+| Cross-site cookie blocking, HTTPS upgrades, Global Privacy Control | ✅ Built in | Left to the browser |
+| Popunders | By what you clicked, plus filters | By filters, or a switch that blocks every popup on a site |
+| Twitch video ads | ✅ Built in | By adding the TwitchAdSolutions script yourself |
+| Track record | New, one maintainer | Over ten years, a large community, quick filter fixes |
+
+<details>
+<summary><b>A small side-by-side test</b></summary>
+
+Helium 159 (headless) with its built-in uBlock Origin 1.77.4, against v0.6.0 of the MV2 package. Default settings, 19 December 2026, one location. Six sites that loaded fully (CNN, The Guardian, Speedtest, weather.com, The Independent, IGN), three visits each, no cache. Each number is the sum of the sites' medians.
+
+| | No blocker | uBlock Origin | Plus | Brave |
+|---|---:|---:|---:|---:|
+| Requests that got through | 1370 | 434 | 448 | 452 |
+| Other domains contacted | 390 | 34 | 33 | 33 |
+| Page CPU time | 21.4 s | **9.3 s** | 11.9 s | 10.7 s |
+| Visible ad boxes found | 19 | 0 | 0 | 0 |
+
+Blocking came out about the same, and uBlock Origin was lighter on the page. Six sites are a spot check, not a benchmark. Memory wasn't compared, and neither was the MV3 package.
+
+</details>
 
 ## What happens when Brave ships an update
 

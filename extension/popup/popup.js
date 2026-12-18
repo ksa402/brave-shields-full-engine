@@ -1,18 +1,21 @@
 import { t, localize, send } from '../ui/i18n.js'
 import { PLUS } from '../shared/edition.js'
-import { cleanAddress, reportUrl } from './report.js'
+import { cleanAddress, reportUrl, canSend, sendReport } from './report.js'
+import { isXHost } from '../shared/x.js'
 
 localize()
 const $ = (id) => document.getElementById(id)
 let tab = null
 let state = null
 let opened = false
+let xAds = true
 // popup.html?tab=<id> opens the panel for a given tab (handy for testing in a normal tab)
 const forcedTab = Number(new URLSearchParams(location.search).get('tab'))
 const OPTIONAL = PLUS ? ['scripts3p', 'frames3p', 'fonts'] : []
 
 async function refresh () {
   state = await send({ type: 'getTabState', tabId: tab.id })
+  if (PLUS && isXHost(state.host)) xAds = (await send({ type: 'getOptions' })).global.xAds
   render()
 }
 
@@ -39,6 +42,7 @@ function render () {
   if (!opened && OPTIONAL.some((k) => s[k])) $('optional').open = true
   opened = true
   $('forget').checked = s.forget
+  $('xNote').hidden = !(isXHost(state.host) && s.shields && s.adblock !== 'off' && xAds)
   const list = $('blockedList')
   list.replaceChildren(...state.blocked.slice().reverse().map((b) => {
     const li = document.createElement('li')
@@ -94,10 +98,32 @@ $('report').addEventListener('click', (e) => {
   form.scrollIntoView({ block: 'nearest' })
   $('reportKind').focus()
 })
-$('reportForm').addEventListener('submit', (e) => {
+const reportData = () => ({ address: $('reportAddress').value, kind: $('reportKind').value, text: $('reportText').value, settings: state.settings, version: chrome.runtime.getManifest().version, ua: navigator.userAgent })
+function reportOnGithub (e) {
   e.preventDefault()
-  chrome.tabs.create({ url: reportUrl({ address: $('reportAddress').value, kind: $('reportKind').value, settings: state.settings, version: chrome.runtime.getManifest().version, ua: navigator.userAgent }) })
+  if (!$('reportForm').reportValidity()) return
+  chrome.tabs.create({ url: reportUrl(reportData()) })
   if (!forcedTab) window.close()
+}
+$('reportTextRow').hidden = $('reportGithub').hidden = !canSend()
+$('reportNote').textContent = t(canSend() ? 'reportSendNote' : 'reportNote')
+$('reportSend').textContent = t(canSend() ? 'reportSend' : 'reportOpen')
+$('reportGithub').addEventListener('click', reportOnGithub)
+$('reportForm').addEventListener('submit', async (e) => {
+  if (!canSend()) { reportOnGithub(e); return }
+  e.preventDefault()
+  const result = $('reportResult')
+  $('reportSend').disabled = true
+  result.hidden = false
+  result.textContent = t('reportSending')
+  try {
+    await sendReport(reportData())
+    result.textContent = t('reportSent')
+    $('reportText').value = ''
+  } catch {
+    result.textContent = t('reportFailed')
+    $('reportSend').disabled = false
+  }
 })
 send({ type: 'getUpdate' }).then((u) => {
   if (!u?.release) return

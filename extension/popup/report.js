@@ -1,6 +1,7 @@
-// "Report a site": opens a filled-in GitHub issue. Nothing is sent from here;
-// the user reviews the issue on GitHub and submits it (or doesn't).
+// "Report a site": sent from the panel through Web3Forms when the project has a
+// key for it, or as a filled-in GitHub issue the user reviews and submits there.
 import { PACKAGE } from '../shared/package.js'
+import { REPORT_KEY } from '../shared/report-key.js'
 
 const NEW_ISSUE = 'https://github.com/ksa402/brave-shields-full-engine/issues/new'
 
@@ -35,4 +36,29 @@ export function reportUrl ({ address, kind, settings, version, ua }) {
     browser: browserName(ua)
   })
   return `${NEW_ISSUE}?${q}`
+}
+
+export const canSend = (key = REPORT_KEY) => !!key
+
+// Throws when the report didn't get through
+export async function sendReport ({ address, kind, text, settings, version, ua }, key = REPORT_KEY) {
+  const res = await fetch('https://api.web3forms.com/submit', {
+    method: 'POST',
+    credentials: 'omit',
+    referrerPolicy: 'no-referrer',
+    headers: { 'content-type': 'application/json', accept: 'application/json' },
+    body: JSON.stringify({
+      access_key: key,
+      subject: `[Site] ${new URL(address).hostname}: ${KINDS[kind]}`,
+      from_name: 'Shields report',
+      address,
+      problem: KINDS[kind],
+      details: (text || '').trim().slice(0, 1000) || '-',
+      settings: Object.entries(settings).map(([k, v]) => `${k}: ${v}`).join(', '),
+      package: `${PACKAGE} v${version}`,
+      browser: browserName(ua)
+    })
+  })
+  const answer = await res.json().catch(() => null)
+  if (!res.ok || !answer?.success) throw new Error(answer?.message || answer?.body?.message || `HTTP ${res.status}`)
 }
