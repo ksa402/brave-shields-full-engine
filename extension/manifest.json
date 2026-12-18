@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Shields (Brave engine)",
   "short_name": "Shields",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Brave Shields for any Chromium browser: Brave's adblock-rust engine and filter lists, cosmetic filtering, debouncing, query filtering, HTTPS upgrades, cookie blocking and fingerprinting protection.",
   "minimum_chrome_version": "110",
   "background": {

@@ -9,7 +9,8 @@ export const SITE_DEFAULTS = {
   scripts: false, //              Block scripts
   fingerprinting: 'standard', //  'standard' | 'off'                  (Block fingerprinting)
   cookies: 'cross-site', //       'all' | 'cross-site' | 'off'        (Block cookies)
-  forget: false //                Forget me when I close this site
+  forget: false, //               Forget me when I close this site
+  popups: true //                 Block popups, popunders and tab-unders
 }
 
 export const GLOBAL_DEFAULTS = {
@@ -68,6 +69,17 @@ class Settings {
     Object.assign(this.global, patch)
     await this.save()
     this.emit({ type: 'global', keys: Object.keys(patch) })
+  }
+
+  // Everything back to Brave's defaults. Custom filters are user content: kept.
+  async resetAll () {
+    const { customFilters, lastListUpdate } = this.global
+    this.global = { ...GLOBAL_DEFAULTS, lists: {}, customFilters, lastListUpdate }
+    this.defaults = { ...SITE_DEFAULTS }
+    this.sites = {}
+    await this.save()
+    this.emit({ type: 'global', keys: ['lists'] })
+    this.emit({ type: 'defaults' })
   }
 
   onChange (fn) { this.listeners.push(fn) }

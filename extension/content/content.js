@@ -32,6 +32,45 @@
     })
   }
 
+  // ------------------------------------------------ gesture tracking
+  // Tells the popup blocker which link (if any) the user actually clicked, so a
+  // tab opened to somewhere else can be recognised as a popunder. Registered at
+  // document_start in the capture phase: runs before any page handler.
+  const isClickOverlay = (a) => {
+    const r = a.getBoundingClientRect()
+    const big = r.width * r.height > innerWidth * innerHeight * 0.4
+    return big && !a.innerText.trim() && !a.querySelector('img,svg,video,canvas,picture')
+  }
+  const INTERACTIVE = 'a[href],button,input,select,textarea,summary,label,video,audio,[role=button],[role=link],[role=menuitem],[role=tab],[role=option],[onclick]'
+  const isInteractive = (e) => {
+    const el = e.composedPath().find((n) => n instanceof Element)
+    if (!el) return false
+    if (e.composedPath().some((n) => n instanceof Element && n !== document.body && n !== document.documentElement && n.matches(INTERACTIVE))) return true
+    return getComputedStyle(el).cursor === 'pointer'
+  }
+  const onGesture = (e) => {
+    if (!e.isTrusted) return
+    let a = null
+    for (const n of e.composedPath()) {
+      if (n instanceof Element && (n.tagName === 'A' || n.tagName === 'AREA') && n.href) { a = n; break }
+    }
+    // An invisible link stretched over the page to steal the first click
+    const overlay = !!a && isClickOverlay(a)
+    const href = a && !overlay && /^https?:/.test(a.href) && a.getAttribute('href') !== '#' ? a.href : null
+    chrome.runtime.sendMessage({
+      type: 'userGesture',
+      href,
+      interactive: !overlay && isInteractive(e),
+      target: a ? a.target || '' : '',
+      newTabIntent: !!a && (a.target === '_blank' || e.button === 1 || e.ctrlKey || e.metaKey || e.shiftKey)
+    })
+  }
+  if (/^https?:/.test(location.href)) {
+    window.addEventListener('pointerdown', onGesture, true)
+    window.addEventListener('mousedown', onGesture, true)
+    window.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') onGesture(e) }, true)
+  }
+
   // ------------------------------------------------------------ main world
   function runInPage (code) {
     try {

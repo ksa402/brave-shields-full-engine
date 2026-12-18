@@ -1,11 +1,11 @@
 {
   "name": "brave-shields-full-engine",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Brave Shields as a browser extension, running Brave's real adblock-rust engine (WASM), lists and Shields logic",
   "scripts": {
     "build": "node tools/build.mjs",
     "import-brave-data": "node tools/import-brave-data.mjs",
-    "test": "node tools/test/units.test.mjs && node tools/test/engine.test.mjs"
+    "test": "node tools/test/units.test.mjs && node tools/test/popups.test.mjs && node tools/test/engine.test.mjs"
   },
   "license": "MPL-2.0",
   "type": "module",

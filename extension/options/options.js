@@ -103,6 +103,13 @@ $('saveCustom').addEventListener('click', async () => {
   $('customSaved').textContent = t('saved')
   setTimeout(() => { $('customSaved').textContent = ''; load() }, 1500)
 })
+$('resetAll').addEventListener('click', async () => {
+  if (!confirm(t('resetConfirm'))) return
+  await send({ type: 'resetAll' })
+  $('resetResult').textContent = t('resetDone')
+  await load()
+  setTimeout(() => { $('resetResult').textContent = '' }, 4000)
+})
 $('updateNow').addEventListener('click', async () => {
   $('updateNow').disabled = true
   $('updateResult').textContent = t('updating')

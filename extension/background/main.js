@@ -14,6 +14,7 @@ import { settings } from './settings.js'
 import { Debouncer } from './debounce.js'
 import { QueryFilter } from './queryfilter.js'
 import { PatternSet, toURL } from './urlpattern.js'
+import { PopupBlocker } from './popups.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -34,7 +35,7 @@ function tabState (tabId) {
   }
   return t
 }
-function newStats () { return { ads: 0, scripts: 0, fingerprinting: 0, httpsUpgrades: 0, redirects: 0 } }
+function newStats () { return { ads: 0, popups: 0, scripts: 0, fingerprinting: 0, httpsUpgrades: 0, redirects: 0 } }
 
 function hostOf (url) { try { return new URL(url).hostname } catch { return '' } }
 const etld1 = (url) => engine.etld1(url)
@@ -78,6 +79,28 @@ function webcompatExceptions (url) {
   return out
 }
 
+// ------------------------------------------------- popup blocking ---
+const popups = new PopupBlocker({
+  etld1,
+  sameSite,
+  settingsFor: (host) => settings.forHost(host),
+  tabUrl: (tabId) => tabs.get(tabId)?.url || '',
+  popupFilters: () => engine.popupFilters,
+  // Would the engine block this address as a page or as a script?
+  isAdUrl (url, opener) {
+    if (!engine.ready) return false
+    return ['document', 'script'].some((type) => {
+      const r = JSON.parse(engine.shields.should_start_request(url, type, opener, 'GET', true))
+      return r.important || (r.matched && !r.has_exception)
+    })
+  },
+  onBlocked (tabId, url, reason) {
+    record(tabId, 'popups', url)
+    console.log(`popup blocked (${reason}):`, url)
+  }
+})
+chrome.webNavigation.onCreatedNavigationTarget.addListener((d) => popups.onCreated(d))
+
 // ------------------------------------------------- network blocking ---
 // Chrome webRequest type -> adblock-rust request type (RequestTypeToString)
 const REQUEST_TYPES = {
@@ -104,6 +127,10 @@ function record (tabId, kind, url) {
 
 function onMainFrame (d) {
   const { url, tabId } = d
+  // a tab opened by a page: decide on its first real address
+  popups.onNavigate(tabId, url)
+  const tabUnder = popups.checkTabUnder(tabId, url)
+  if (tabUnder) return tabUnder
   const host = hostOf(url)
   const t = tabState(tabId)
   if (t.pendingUrl !== url) {
@@ -380,7 +407,7 @@ function scheduleBadge (tabId) {
     const t = tabs.get(tabId)
     if (!t) return
     const s = settings.forHost(t.host)
-    const n = t.stats.ads + t.stats.fingerprinting
+    const n = t.stats.ads + t.stats.popups
     chrome.browserAction.setBadgeText({ tabId, text: s.shields && n ? String(n > 999 ? '999+' : n) : '' }, () => void chrome.runtime.lastError)
     chrome.browserAction.setIcon({ tabId, path: s.shields ? ICON_ON : ICON_OFF }, () => void chrome.runtime.lastError)
   }, 250))
@@ -401,6 +428,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       reply(JSON.parse(engine.shields.hidden_class_id_selectors(msg.classes || [], msg.ids || [], msg.exceptions || [])))
       return
     }
+    case 'userGesture':
+      popups.recordGesture(tabId, { href: msg.href, target: msg.target, newTabIntent: msg.newTabIntent, interactive: msg.interactive })
+      return
     case 'injectStylesheet':
       chrome.tabs.insertCSS(tabId, { code: msg.css, frameId: sender.frameId, cssOrigin: 'user', runAt: 'document_start', matchAboutBlank: true }, () => void chrome.runtime.lastError)
       return
@@ -424,6 +454,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         lists: engine.catalog.map((e) => ({ uuid: e.uuid, title: e.title, desc: e.desc, langs: e.langs, hidden: !!e.hidden, enabled: engine.isEnabled(e), firstParty: !!e.first_party_protections }))
       })
       return
+    case 'resetAll':
+      settings.resetAll().then(() => reply(true))
+      return true
     case 'setDefaults':
       settings.setDefaults(msg.patch).then(() => reply(true))
       return true

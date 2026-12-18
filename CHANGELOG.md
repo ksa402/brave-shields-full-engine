@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.2.0] - 2026-12-18
+
+### Added
+- Popup, popunder and tab-under blocking on every site: `$popup` filter rules (which adblock-rust ignores), redirect-chain checks, and click-intent detection for link hijacks, dead clicks and invisible overlays. Per-site toggle in the panel.
+- "Reset all settings to defaults" on the settings page. Custom filters are kept.
+
 ## [0.1.0] - 2026-12-18
 
 First public release.
@@ -20,4 +26,5 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.2.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.1.0

@@ -21,17 +21,18 @@ function render () {
   document.body.classList.toggle('down', !s.shields)
   $('state').textContent = s.shields ? t('shieldsUp') : t('shieldsDown')
   $('stateHint').textContent = s.shields ? t('shieldsUpHint') : t('shieldsDownHint')
-  $('count').textContent = state.stats.ads
+  $('count').textContent = state.stats.ads + (state.stats.popups || 0)
   $('adblock').value = s.adblock
   $('https').value = s.https
   $('scripts').checked = s.scripts
   $('fingerprinting').checked = s.fingerprinting !== 'off'
+  $('popups').checked = s.popups
   $('cookies').value = s.cookies
   $('forget').checked = s.forget
   const list = $('blockedList')
   list.replaceChildren(...state.blocked.slice().reverse().map((b) => {
     const li = document.createElement('li')
-    li.textContent = b.url
+    li.textContent = (b.kind === 'popups' ? '🗗 ' : '') + b.url
     li.title = b.url
     return li
   }))
@@ -52,6 +53,7 @@ $('adblock').addEventListener('change', (e) => setSite({ adblock: e.target.value
 $('https').addEventListener('change', (e) => setSite({ https: e.target.value }))
 $('scripts').addEventListener('change', (e) => setSite({ scripts: e.target.checked }))
 $('fingerprinting').addEventListener('change', (e) => setSite({ fingerprinting: e.target.checked ? 'standard' : 'off' }))
+$('popups').addEventListener('change', (e) => setSite({ popups: e.target.checked }))
 $('cookies').addEventListener('change', (e) => setSite({ cookies: e.target.value }))
 $('forget').addEventListener('change', (e) => setSite({ forget: e.target.checked }))
 $('countBtn').addEventListener('click', () => {

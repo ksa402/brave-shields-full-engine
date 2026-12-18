@@ -28,6 +28,7 @@ Brave's own filter lists and data files, and faithful ports of the Shields logic
 
 - [Why this exists](#why-this-exists)
 - [Features](#features)
+- [Popup and popunder blocking](#popup-and-popunder-blocking)
 - [Screenshots](#screenshots)
 - [Install](#install)
 - [How it works](#how-it-works)
@@ -60,6 +61,7 @@ This project rebuilds it as an extension, staying as close to Brave as an extens
 | **Scriptlet injection** from Brave's `resources.json` | Same globals (`scriptletGlobals`, `deAmpEnabled`) |
 | **Fingerprinting protection (farbling)**: canvas, WebGL, Web Audio, hardware concurrency, language, media devices, screen | Per-session, per-site token. Canvas uses Brave's exact HMAC-SHA256 + LFSR algorithm; audio uses Brave's fudge factor. Brave's webcompat exceptions apply. |
 | **Upgrade connections to HTTPS**: Strict / Standard / Disabled | Standard falls back to HTTP; Strict shows an interstitial. Brave's exception list applies. |
+| **Popup, popunder and tab-under blocking** on every site | **Goes beyond Brave**, see [below](#popup-and-popunder-blocking) |
 | **Block cookies**: All / Cross-site / Disabled | |
 | **Block scripts** per site | |
 | **Forget me when I close this site** | |
@@ -71,7 +73,21 @@ This project rebuilds it as an extension, staying as close to Brave as an extens
 | **Filter list manager**: the full Brave catalog, auto-enables the regional list for your browser language, custom filters | brave://settings/shields/filters |
 | **Automatic list updates** every 24 hours from each list's upstream source | Brave's component updater |
 | **Per-site settings** in a Shields-style panel, with a blocked-resources list | Shields panel |
+| **Reset all settings to defaults** in one click (custom filters are kept) | |
 | UI in **English and Arabic** (follows the browser language) | |
+
+## Popup and popunder blocking
+
+Many sites hook every click and open an ad tab from a throwaway domain that no filter list knows. Brave leaves this to Chromium's popup blocker, which allows any popup opened during a click, and `adblock-rust` doesn't implement the `$popup` filter option, so the thousands of `$popup` rules already in Brave's lists have no effect there.
+
+This extension handles it in layers:
+
+1. **`$popup` rules** from the enabled lists (4,000+) are applied, along with addresses the engine would block, at **every hop** of the new tab's redirect chain.
+2. **Link hijack:** you clicked a link to X, but a different site opened in a new tab. It's closed, and you stay on your tab.
+3. **Dead click:** you clicked empty space or an invisible overlay, and another site opened. It's closed.
+4. **Tab-under:** the page opens your link in a new tab and turns the current tab into an ad. You're sent to the link you clicked instead.
+
+Links you open in a new tab on purpose are never touched. Windows opened by real buttons (logins, payments, downloads) are allowed unless their address is listed; **Aggressive** mode blocks those too, except for well-known login and payment sites. You can turn popup blocking off per site in the panel.
 
 ## Screenshots
 
@@ -131,6 +147,7 @@ There's another good project with a similar goal. The two take **different appro
 | Scriptlet injection | From a content script (inline `<script>`) | `chrome.scripting` in the MAIN world (**bypasses page CSP**) |
 | Fingerprinting protection | **Farbling** (canvas, WebGL, audio, CPU count, language, screen, media devices) | Blocks known fingerprinting scripts by list; optional "Force English (US)" locale/timezone spoof |
 | Debouncing / query filtering / HTTPS upgrade / GPC | ✅ | ❌ |
+| Popunder / tab-under blocking | ✅ `$popup` rules + click-intent detection | ❌ |
 | YouTube | Scriptlets from Brave's lists | **Dedicated handling** (ad-free player requests, SABR fix) |
 | Twitch | Scriptlets from Brave's lists | **Dedicated stream-swap ad blocking** |
 
@@ -156,10 +173,13 @@ These are the honest differences from Brave itself:
 - **Manifest V2 only.** Google Chrome stopped running MV2 extensions. Helium and other forks that keep MV2 work. An MV3 port would mean giving up the runtime engine for static rules, which is exactly what this project avoids.
 - **Injection timing and CSP.** Brave injects scriptlets and farbling from inside the renderer. Here they're injected from a content script, delivered as early as possible (pushed to each frame the moment it commits). On rare pages a page script can still run first. On pages with a strict Content-Security-Policy the inline injection can be blocked.
 - **Farbling coverage.** Not covered: fonts, Web Workers, plugin lists and user-agent farbling. Integer farbling uses splitmix64 instead of Brave's randen, so the values differ from Brave's while the behaviour (stable per site and session, different across sites) is the same.
+- **Popups are closed, not prevented.** A blocked ad tab can flash for a moment before it closes. Ads opened by a real button from an unlisted domain get through in Standard mode.
 - **Not ported:** CNAME uncloaking (needs DNS access extensions don't have), the element picker, the localhost-access permission and Shred.
 
 ## Roadmap
 
+- [ ] Manifest V3 build for regular Google Chrome, from the same codebase
+- [ ] Dedicated Twitch ad handling
 - [ ] Automatic updates for Brave data files (`resources.json`, debounce, query filter, webcompat) from Brave's GitHub repositories
 - [ ] Element picker ("Block elements"), ported from Brave's `element_picker.ts`
 - [ ] Font and Web Worker farbling

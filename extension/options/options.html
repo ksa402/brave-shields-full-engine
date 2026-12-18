@@ -34,6 +34,7 @@
       </select></div>
     <div class="row"><span data-i18n="scripts"></span><label class="switch"><input type="checkbox" data-default="scripts"><span></span></label></div>
     <div class="row"><span data-i18n="fingerprinting"></span><label class="switch"><input type="checkbox" data-default="fingerprinting"><span></span></label></div>
+    <div class="row"><span data-i18n="popups"></span><label class="switch"><input type="checkbox" data-default="popups"><span></span></label></div>
     <div class="row"><span data-i18n="cookies"></span>
       <select data-default="cookies">
         <option value="all" data-i18n="cookiesAll"></option>
@@ -71,6 +72,13 @@
   <section class="card">
     <h2 data-i18n="sitesTitle"></h2>
     <div id="sites"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="resetTitle"></h2>
+    <p class="muted" data-i18n="resetHint"></p>
+    <button class="btn danger" id="resetAll" data-i18n="resetAll"></button>
+    <span id="resetResult" class="muted"></span>
   </section>
 </main>
 <script type="module" src="options.js"></script>

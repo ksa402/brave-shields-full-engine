@@ -11,3 +11,5 @@ input[type=search] { width: 100%; padding: 7px 10px; border: 1px solid var(--lin
 textarea { width: 100%; min-height: 160px; font: 12px/1.5 ui-monospace, Consolas, monospace; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-bottom: 8px; }
 .site-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid var(--line); }
 .site-row code { font-size: 12px; color: var(--muted); }
+.btn.danger { background: transparent; border-color: #d93025; color: #d93025; }
+.btn.danger:hover { background: #d93025; color: #fff; }

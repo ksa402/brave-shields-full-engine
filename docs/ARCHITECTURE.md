@@ -28,6 +28,10 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | Brave farbling service | Per-session, per-site token | `farblingToken()` in `background/main.js` |
 | Shields panel, brave://settings/shields | UI | `popup/`, `options/` |
 
+## Popup blocking (not in Brave)
+
+`background/popups.js`. `content.js` reports each trusted `pointerdown`/`mousedown`/Enter with the link under it and whether the target is interactive. When `webNavigation.onCreatedNavigationTarget` reports a new tab, the blocker compares where the user meant to go with where the tab went, and keeps checking the tab's redirects for 10 seconds.
+
 ## Request flow
 
 1. **Top-level navigation** (`main_frame`), in Brave's order:
