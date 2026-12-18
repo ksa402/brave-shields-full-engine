@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- After an update, tabs that were already open logged "Extension context invalidated" on the extension's error page at every click. Harmless, but gone.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

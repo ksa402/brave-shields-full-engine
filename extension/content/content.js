@@ -16,6 +16,13 @@
   self.__shieldsContentLoaded = true
   if (!/^https?:|^about:/.test(location.href)) return
 
+  // After an update or reload, tabs that were already open keep this script but
+  // lose the extension behind it: stay quiet there until the page is reloaded.
+  const send = (msg, reply) => {
+    if (!chrome.runtime?.id) return
+    try { chrome.runtime.sendMessage(msg, reply) } catch {}
+  }
+
   let applied = false
   self.__shieldsDeliver = (cfg) => {
     if (applied || !cfg) return
@@ -48,7 +55,7 @@
     // An invisible link stretched over the page to steal the first click
     const overlay = !!a && isClickOverlay(a)
     const href = a && !overlay && /^https?:/.test(a.href) && a.getAttribute('href') !== '#' ? a.href : null
-    chrome.runtime.sendMessage({
+    send({
       type: 'userGesture',
       // right click, menu key, dragging to the tab bar: what opens next was
       // chosen in the browser's own interface, not by the page
@@ -121,7 +128,7 @@
     }
     if (parts.length) runInPage(parts.join('\n'))
     if (cfg.pageCss) {
-      chrome.runtime.sendMessage({ type: 'injectStylesheet', css: cfg.pageCss }, () => void chrome.runtime.lastError)
+      send({ type: 'injectStylesheet', css: cfg.pageCss }, () => void chrome.runtime.lastError)
     }
     if (c) setupCosmeticFiltering(c)
   }
@@ -135,7 +142,7 @@
     const pageWindow = window.wrappedJSObject
     let sheetAdopted = false
     const injectStylesheet = (css) => {
-      if (css) chrome.runtime.sendMessage({ type: 'injectStylesheet', css }, () => void chrome.runtime.lastError)
+      if (css) send({ type: 'injectStylesheet', css }, () => void chrome.runtime.lastError)
     }
     const selectorsToSheet = (list) => list.filter((s) => typeof s === 'string').map((s) => s + '{display:none !important}').join('')
 
@@ -180,7 +187,7 @@
       hiddenClassIdSelectors (input) {
         let parsed
         try { parsed = JSON.parse(input) } catch { return }
-        chrome.runtime.sendMessage({ type: 'hiddenClassIdSelectors', classes: parsed.classes, ids: parsed.ids, exceptions }, (result) => {
+        send({ type: 'hiddenClassIdSelectors', classes: parsed.classes, ids: parsed.ids, exceptions }, (result) => {
           if (chrome.runtime.lastError || !result) return
           onHiddenClassIdSelectors(result)
         })
@@ -259,7 +266,7 @@
   if (self.__shieldsPending) {
     self.__shieldsDeliver(self.__shieldsPending)
   } else {
-    chrome.runtime.sendMessage({ type: 'frameConfig', url: location.href }, (cfg) => {
+    send({ type: 'frameConfig', url: location.href }, (cfg) => {
       if (chrome.runtime.lastError) return
       self.__shieldsDeliver(cfg)
     })
