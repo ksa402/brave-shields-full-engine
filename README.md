@@ -34,7 +34,7 @@ Each edition comes in three packages, split by what the browser supports:
 | Package | For | Network blocking |
 |---|---|---|
 | **`chromium-mv3`** | Chrome, Edge, Opera, Vivaldi and any other Chromium browser (128+) | Brave's lists converted to Chrome's built-in rules |
-| **`chromium-mv2`** | Chromium browsers that still run Manifest V2 extensions, such as Helium | Brave's engine checks every request live |
+| **`chromium-mv2`** | Chromium browsers that still run Manifest V2 extensions: [Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium) | Brave's engine checks every request live |
 | **`firefox`** | Firefox 128+ and browsers based on it | Brave's engine checks every request live |
 
 If your browser can run `chromium-mv2`, prefer it: it's the most precise. Otherwise use `chromium-mv3`.
