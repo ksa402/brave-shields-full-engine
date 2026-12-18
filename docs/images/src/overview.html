@@ -1,0 +1,35 @@
+<!doctype html>
+<!-- Source of docs/images/overview.png (1600x900). The panels are real screenshots. -->
+<html lang="en">
+<meta charset="utf-8">
+<style>
+* { box-sizing: border-box; margin: 0; }
+body { width: 1600px; height: 900px; overflow: hidden; background: #0e0f12; color: #eceef2; font-family: "Segoe UI", system-ui, sans-serif; display: grid; grid-template-columns: 1fr 350px 350px; gap: 44px; padding: 0 70px 0 84px; align-items: center; }
+h1 { font-size: 62px; line-height: 1.08; letter-spacing: -1.5px; font-weight: 700; }
+.lead { font-size: 25px; line-height: 1.45; color: #b4bac5; margin: 24px 0 34px; }
+ul { list-style: none; padding: 0; font-size: 22px; line-height: 1.3; display: grid; gap: 15px; }
+li { display: flex; gap: 14px; }
+li::before { content: ""; flex: none; width: 9px; height: 9px; margin-top: 10px; border-radius: 50%; background: #fb542b; }
+.foot { margin-top: 40px; font-size: 18px; color: #8d94a1; line-height: 1.5; }
+.logo { width: 68px; display: block; margin-bottom: 26px; }
+figure { align-self: start; margin-top: 46px; }
+figcaption { height: 58px; }
+figcaption b { display: block; font-size: 23px; }
+figcaption span { font-size: 17px; color: #9aa1ad; }
+figure img { width: 350px; display: block; border-radius: 12px; border: 1px solid #343841; margin-top: 10px; }
+</style>
+<div>
+  <img class="logo" src="../../../extension/icons/on-128.png" alt="">
+  <h1>Brave Shields, as&nbsp;an extension</h1>
+  <p class="lead">Brave’s real ad-block engine and filter lists, for the browser you already use.</p>
+  <ul>
+    <li>Chrome, Edge, other Chromium browsers, Firefox</li>
+    <li>Blocks ads, trackers and fingerprinting</li>
+    <li>Two editions: pure Shields, or with extras</li>
+    <li>Free and open source</li>
+  </ul>
+  <p class="foot">github.com/ksa402/brave-shields-full-engine<br>Unofficial. Not affiliated with Brave Software.</p>
+</div>
+<figure><figcaption><b>Brave edition</b><span>Only what Shields does</span></figcaption><img src="panel-brave.png" alt=""></figure>
+<figure><figcaption><b>Plus edition</b><span>Popunders, Twitch, optional tools</span></figcaption><img src="panel-plus.png" alt=""></figure>
+</html>

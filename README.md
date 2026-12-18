@@ -12,6 +12,10 @@ Chrome · Edge · Opera · Vivaldi · other Chromium browsers · Firefox
 [![Release](https://img.shields.io/github/v/release/ksa402/brave-shields-full-engine)](https://github.com/ksa402/brave-shields-full-engine/releases/latest)
 [![License: MPL 2.0](https://img.shields.io/badge/License-MPL_2.0-brightgreen.svg)](LICENSE)
 
+<br>
+
+<img src="docs/images/overview.png" alt="The Shields panel in the Brave and Plus editions, on a news site">
+
 </div>
 
 > [!IMPORTANT]
@@ -92,11 +96,11 @@ Off until you turn them on:
 
 Plus can also back up, restore and reset its settings.
 
-<p align="center">
-  <img src="docs/images/popup.png" width="280" alt="Shields panel (Plus edition)">
-  &nbsp;&nbsp;
-  <img src="docs/images/settings.png" width="400" alt="Settings page (Plus edition)">
-</p>
+<details>
+<summary><b>See the settings page (Plus edition)</b></summary>
+<br>
+<img src="docs/images/settings-plus.png" width="640" alt="Settings page of the Plus edition">
+</details>
 
 ## How it compares
 
