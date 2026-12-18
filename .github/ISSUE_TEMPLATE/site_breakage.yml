@@ -1,0 +1,36 @@
+name: Site breakage
+description: A site doesn't work, or an ad isn't blocked
+labels: [site-breakage]
+body:
+  - type: input
+    id: url
+    attributes:
+      label: URL
+    validations:
+      required: true
+  - type: dropdown
+    id: kind
+    attributes:
+      label: What happens?
+      options:
+        - Site is broken
+        - Ad / tracker not blocked
+        - Cookie notice not hidden
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: settings
+    attributes:
+      label: Shields settings for this site
+      description: Trackers & ads mode, fingerprinting, cookies, scripts
+  - type: dropdown
+    id: brave
+    attributes:
+      label: Does the same thing happen in Brave itself?
+      options: [Yes, No, Not tested]
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version
+      placeholder: Helium 0.23.4.1

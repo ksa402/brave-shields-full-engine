@@ -1,0 +1,24 @@
+{
+  "name": "brave-shields-full-engine",
+  "version": "0.1.0",
+  "description": "Brave Shields as a browser extension, running Brave's real adblock-rust engine (WASM), lists and Shields logic",
+  "scripts": {
+    "build": "node tools/build.mjs",
+    "import-brave-data": "node tools/import-brave-data.mjs",
+    "test": "node tools/test/units.test.mjs && node tools/test/engine.test.mjs"
+  },
+  "license": "MPL-2.0",
+  "type": "module",
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  },
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ksa402/brave-shields-full-engine.git"
+  },
+  "homepage": "https://github.com/ksa402/brave-shields-full-engine#readme",
+  "bugs": {
+    "url": "https://github.com/ksa402/brave-shields-full-engine/issues"
+  }
+}

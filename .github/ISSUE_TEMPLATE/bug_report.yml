@@ -1,0 +1,23 @@
+name: Bug report
+description: Something in the extension itself doesn't work
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+  - type: textarea
+    id: console
+    attributes:
+      label: Errors from the extension's background page
+      description: chrome://extensions → Developer mode → "background page" → Console
+  - type: input
+    id: browser
+    attributes:
+      label: Browser and version

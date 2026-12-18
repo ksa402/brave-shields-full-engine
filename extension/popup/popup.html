@@ -1,0 +1,63 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../ui/common.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <div class="site"><span id="host"></span></div>
+    <div class="main-toggle">
+      <div>
+        <div id="state" class="state"></div>
+        <div id="stateHint" class="muted"></div>
+      </div>
+      <label class="switch big"><input type="checkbox" id="shields"><span></span></label>
+    </div>
+  </header>
+
+  <section id="content">
+    <button class="count" id="countBtn" aria-expanded="false">
+      <span class="num" id="count">0</span>
+      <span data-i18n="blocked"></span>
+      <span class="chev">›</span>
+    </button>
+    <ul id="blockedList" class="blocked" hidden></ul>
+
+    <details id="advanced" open>
+      <summary data-i18n="advanced"></summary>
+      <div class="controls">
+        <div class="row"><span data-i18n="adblock"></span>
+          <select id="adblock">
+            <option value="aggressive" data-i18n="aggressive"></option>
+            <option value="standard" data-i18n="standard"></option>
+            <option value="off" data-i18n="allowAll"></option>
+          </select></div>
+        <div class="row"><span data-i18n="https"></span>
+          <select id="https">
+            <option value="strict" data-i18n="strict"></option>
+            <option value="standard" data-i18n="standard"></option>
+            <option value="off" data-i18n="disabled"></option>
+          </select></div>
+        <div class="row"><span data-i18n="scripts"></span><label class="switch"><input type="checkbox" id="scripts"><span></span></label></div>
+        <div class="row"><span data-i18n="fingerprinting"></span><label class="switch"><input type="checkbox" id="fingerprinting"><span></span></label></div>
+        <div class="row"><span data-i18n="cookies"></span>
+          <select id="cookies">
+            <option value="all" data-i18n="cookiesAll"></option>
+            <option value="cross-site" data-i18n="cookiesCross"></option>
+            <option value="off" data-i18n="disabled"></option>
+          </select></div>
+        <div class="row"><span data-i18n="forget"></span><label class="switch"><input type="checkbox" id="forget"><span></span></label></div>
+      </div>
+    </details>
+  </section>
+  <p id="notWeb" class="muted pad" data-i18n="notWeb" hidden></p>
+
+  <footer>
+    <span id="engine" class="muted"></span>
+    <a href="#" id="openOptions" data-i18n="settings"></a>
+  </footer>
+  <script type="module" src="popup.js"></script>
+</body>
+</html>

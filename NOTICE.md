@@ -1,0 +1,27 @@
+# Notices and third-party licenses
+
+This project is licensed under the [Mozilla Public License 2.0](LICENSE).
+
+It is an independent project and is not affiliated with or endorsed by Brave Software, Inc.
+"Brave" and "Brave Shields" are trademarks of Brave Software, Inc., used only to describe the origin of the engine and logic.
+
+## Included or ported code
+
+| Component | Source | License | How it's used |
+|---|---|---|---|
+| adblock-rust | https://github.com/brave/adblock-rust (rev `9e7edab16beed5069557f75aad530205e16d0867`) | MPL-2.0 | Cargo dependency, unmodified, compiled to WASM |
+| `content_cosmetic.ts`, `procedural_filters.ts` | https://github.com/brave/brave-core `components/cosmetic_filters/resources/data/` | MPL-2.0, © The Brave Authors | Copied unchanged into `vendor/brave-core/` |
+| Shields logic (engine wrapper, cosmetic handler, debounce, query filter, farbling) | https://github.com/brave/brave-core | MPL-2.0, © The Brave Authors | Ported to Rust/JavaScript; each file names its source |
+
+## Bundled data (`extension/data/`)
+
+| Data | Source | License |
+|---|---|---|
+| List catalog, debounce / query-filter / webcompat / HTTPS-exception rules | Brave component updater, https://github.com/brave/adblock-resources | MPL-2.0 |
+| `resources.json` (scriptlets and redirect resources) | Brave, largely derived from uBlock Origin / uAssets | MPL-2.0 / **GPLv3** (uBlock Origin parts) |
+| Brave lists (`brave-*`) | https://github.com/brave/adblock-lists | MPL-2.0 |
+| uBlock filters | https://github.com/uBlockOrigin/uAssets | GPLv3 |
+| EasyList, EasyPrivacy, Fanboy lists | https://easylist.to/ | GPLv3 / CC BY-SA 3.0 (dual) |
+| Regional lists | see each list's header and source URL in `list_catalog.json` | as stated by each list |
+
+Each list file keeps its original header, which states its license and maintainers.

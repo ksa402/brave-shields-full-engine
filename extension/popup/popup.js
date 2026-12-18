@@ -1,0 +1,71 @@
+import { t, localize, send } from '../ui/i18n.js'
+
+localize()
+const $ = (id) => document.getElementById(id)
+let tab = null
+let state = null
+
+async function refresh () {
+  state = await send({ type: 'getTabState', tabId: tab.id })
+  render()
+}
+
+function render () {
+  const s = state.settings
+  const web = /^https?:/.test(state.url || tab.url || '')
+  $('notWeb').hidden = web
+  $('content').hidden = !web
+  document.querySelector('.main-toggle').hidden = !web
+  $('host').textContent = state.host || (tab.url ? new URL(tab.url).hostname || tab.url : '')
+  $('shields').checked = s.shields
+  document.body.classList.toggle('down', !s.shields)
+  $('state').textContent = s.shields ? t('shieldsUp') : t('shieldsDown')
+  $('stateHint').textContent = s.shields ? t('shieldsUpHint') : t('shieldsDownHint')
+  $('count').textContent = state.stats.ads
+  $('adblock').value = s.adblock
+  $('https').value = s.https
+  $('scripts').checked = s.scripts
+  $('fingerprinting').checked = s.fingerprinting !== 'off'
+  $('cookies').value = s.cookies
+  $('forget').checked = s.forget
+  const list = $('blockedList')
+  list.replaceChildren(...state.blocked.slice().reverse().map((b) => {
+    const li = document.createElement('li')
+    li.textContent = b.url
+    li.title = b.url
+    return li
+  }))
+  const e = state.engine
+  $('engine').textContent = e.state === 'ready' ? `adblock-rust · ${e.lists} lists` : e.state === 'error' ? t('engineError') : t('engineLoading')
+}
+
+async function setSite (patch) {
+  state.settings = await send({ type: 'setSite', host: state.host, patch })
+  render()
+  // Brave reloads the page when Shields settings change
+  chrome.tabs.reload(tab.id)
+  setTimeout(refresh, 800)
+}
+
+$('shields').addEventListener('change', (e) => setSite({ shields: e.target.checked }))
+$('adblock').addEventListener('change', (e) => setSite({ adblock: e.target.value }))
+$('https').addEventListener('change', (e) => setSite({ https: e.target.value }))
+$('scripts').addEventListener('change', (e) => setSite({ scripts: e.target.checked }))
+$('fingerprinting').addEventListener('change', (e) => setSite({ fingerprinting: e.target.checked ? 'standard' : 'off' }))
+$('cookies').addEventListener('change', (e) => setSite({ cookies: e.target.value }))
+$('forget').addEventListener('change', (e) => setSite({ forget: e.target.checked }))
+$('countBtn').addEventListener('click', () => {
+  const list = $('blockedList')
+  list.hidden = !list.hidden
+  $('countBtn').setAttribute('aria-expanded', String(!list.hidden))
+})
+$('openOptions').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage() })
+
+// popup.html?tab=<id> opens the panel for a given tab (handy for testing in a normal tab)
+const forcedTab = Number(new URLSearchParams(location.search).get('tab'))
+const pickTab = (cb) => forcedTab ? chrome.tabs.get(forcedTab, cb) : chrome.tabs.query({ active: true, currentWindow: true }, ([t]) => cb(t))
+pickTab(async (active) => {
+  tab = active
+  await refresh()
+  setInterval(refresh, 1000)
+})

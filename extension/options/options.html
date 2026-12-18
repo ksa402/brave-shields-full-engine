@@ -1,0 +1,78 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Shields</title>
+<link rel="stylesheet" href="../ui/common.css">
+<link rel="stylesheet" href="options.css">
+</head>
+<body>
+<main>
+  <h1 data-i18n="optionsTitle"></h1>
+
+  <section class="card">
+    <h2 data-i18n="engine"></h2>
+    <p id="engineStatus"></p>
+    <p class="muted"><span data-i18n="lastUpdate"></span>: <span id="lastUpdate"></span></p>
+    <button class="btn primary" id="updateNow" data-i18n="updateNow"></button>
+    <span id="updateResult" class="muted"></span>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="defaultsTitle"></h2>
+    <div class="row"><span data-i18n="adblock"></span>
+      <select data-default="adblock">
+        <option value="aggressive" data-i18n="aggressive"></option>
+        <option value="standard" data-i18n="standard"></option>
+        <option value="off" data-i18n="allowAll"></option>
+      </select></div>
+    <div class="row"><span data-i18n="https"></span>
+      <select data-default="https">
+        <option value="strict" data-i18n="strict"></option>
+        <option value="standard" data-i18n="standard"></option>
+        <option value="off" data-i18n="disabled"></option>
+      </select></div>
+    <div class="row"><span data-i18n="scripts"></span><label class="switch"><input type="checkbox" data-default="scripts"><span></span></label></div>
+    <div class="row"><span data-i18n="fingerprinting"></span><label class="switch"><input type="checkbox" data-default="fingerprinting"><span></span></label></div>
+    <div class="row"><span data-i18n="cookies"></span>
+      <select data-default="cookies">
+        <option value="all" data-i18n="cookiesAll"></option>
+        <option value="cross-site" data-i18n="cookiesCross"></option>
+        <option value="off" data-i18n="disabled"></option>
+      </select></div>
+    <div class="row"><span data-i18n="forget"></span><label class="switch"><input type="checkbox" data-default="forget"><span></span></label></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="privacyTitle"></h2>
+    <div class="row"><span data-i18n="debounce"></span><label class="switch"><input type="checkbox" data-global="debounce"><span></span></label></div>
+    <div class="row"><span data-i18n="queryFilter"></span><label class="switch"><input type="checkbox" data-global="queryFilter"><span></span></label></div>
+    <div class="row"><span data-i18n="gpc"></span><label class="switch"><input type="checkbox" data-global="gpc"><span></span></label></div>
+    <div class="row"><span data-i18n="deAmp"></span><label class="switch"><input type="checkbox" data-global="deAmp"><span></span></label></div>
+    <div class="row"><span data-i18n="referrers"></span><label class="switch"><input type="checkbox" data-global="referrers"><span></span></label></div>
+    <div class="row"><span data-i18n="reduceLanguage"></span><label class="switch"><input type="checkbox" data-global="reduceLanguage"><span></span></label></div>
+    <div class="row"><span data-i18n="autoRegionalLists"></span><label class="switch"><input type="checkbox" data-global="autoRegionalLists"><span></span></label></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="listsTitle"></h2>
+    <input type="search" id="listSearch" data-i18n-placeholder="search">
+    <div id="lists"></div>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="customTitle"></h2>
+    <p class="muted" data-i18n="customHint"></p>
+    <textarea id="custom" spellcheck="false" dir="ltr"></textarea>
+    <button class="btn primary" id="saveCustom" data-i18n="save"></button>
+    <span id="customSaved" class="muted"></span>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="sitesTitle"></h2>
+    <div id="sites"></div>
+  </section>
+</main>
+<script type="module" src="options.js"></script>
+</body>
+</html>

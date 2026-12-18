@@ -1,0 +1,6 @@
+import { localize, send } from '../ui/i18n.js'
+localize()
+const url = new URLSearchParams(location.search).get('url') || ''
+document.getElementById('url').textContent = url
+document.getElementById('back').onclick = () => history.length > 1 ? history.back() : window.close()
+document.getElementById('go').onclick = async () => { await send({ type: 'allowHttp', url }); location.replace(url) }

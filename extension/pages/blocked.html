@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="../ui/common.css">
+<style>
+main { max-width: 560px; margin: 12vh auto; padding: 0 20px; }
+h1 { font-size: 22px; } p { color: var(--muted); }
+code { display: block; padding: 10px; background: var(--bg2); border-radius: 8px; word-break: break-all; direction: ltr; text-align: left; margin: 16px 0; }
+.actions { display: flex; gap: 10px; }
+</style>
+</head>
+<body>
+<main>
+  <h1 data-i18n="blockedTitle"></h1>
+  <p data-i18n="blockedText"></p>
+  <code id="url"></code>
+  <div class="actions">
+    <button class="btn" id="back" data-i18n="goBack"></button>
+    <button class="btn primary" id="go" data-i18n="proceed"></button>
+  </div>
+</main>
+<script type="module" src="blocked.js"></script>
+</body>
+</html>

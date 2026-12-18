@@ -1,0 +1,5 @@
+* text=auto eol=lf
+*.png binary
+*.wasm binary
+extension/data/** -diff linguist-generated
+vendor/** linguist-vendored
