@@ -3,6 +3,34 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-18
+
+### Added
+- **Two editions**: `brave` (only what Brave Shields does) and `plus` (with the extras).
+- **Firefox package.** Packages are now split by platform: `chromium-mv3`, `chromium-mv2` and `firefox`.
+- "Block element" picker and "Copy clean link" in the right-click menu. Filter lists by URL.
+- Plus, all off by default: AdGuard, uBlock Origin, URLhaus, Phishing and Peter Lowe lists; blocking of third-party scripts, third-party frames and remote fonts; WebRTC, link preloading, notification prompt and CSP report switches; English-version mode; "Remove once".
+- Plus: backup and restore.
+- Brave's rule files and scriptlets now update every 24 hours too (scriptlets not in MV3).
+- End-to-end tests in real Chrome and Firefox, for both editions.
+
+### Fixed
+- MV3: router pages and other local addresses were upgraded to HTTPS and could become unreachable.
+- MV3: site-wide `redirect-rule` filters replaced every script on the sites they name, breaking them.
+- MV3: Aggressive or Standard for a single site had no effect on network blocking.
+- MV3: "Allow all" for a site also turned off GPC, cookie blocking and HTTPS upgrades there.
+- MV3: a stricter `no-referrer` policy was replaced by a weaker one.
+- MV3: scriptlets didn't run on pages with a strict Content-Security-Policy. `$badfilter` was ignored, `$removeparam` didn't clean page addresses, and regex rules were skipped.
+- MV3: new rules from list updates never reached network blocking, and changed settings could apply only after the page had already reloaded.
+- MV2: fingerprinting protection and scriptlets were sometimes missing from a page, depending on timing.
+- The Arabic list was on for everyone. Regional lists now follow the browser's languages, like Brave.
+- Partitioned cookies were removed along with cross-site ones, which could break embedded content.
+- Filters written for other browsers (`!#if`) were applied after a list update.
+- One cookie-notice list could never update because the extension blocked its own download.
+
+### Security
+- Web pages' content scripts can no longer send messages that change settings.
+
 ## [0.3.0] - 2026-12-18
 
 ### Added
@@ -41,6 +69,8 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.3.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.3.0
+[0.4.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.2.0
 [0.1.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.1.0

@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ext = path.join(root, 'extension')
-const mv3 = path.join(root, 'dist', 'mv3')
+const mv3 = path.join(root, 'dist', 'plus-chromium-mv3')
 const { convertFilterLine, convertFilterList, isValidDnrDomain } = await import(
   pathToFileURL(path.join(ext, 'background/abp-to-dnr.js')).href
 )
@@ -60,7 +60,7 @@ ok('$redirect, $removeparam (ignored in default engine) and $csp')
 assert.equal(convertFilterLine('||ad.com^$badfilter'), null)
 assert.equal(convertFilterLine('example.com##.ad'), null)
 assert.equal(convertFilterLine('||ad.com^$popup'), null)
-assert.equal(convertFilterLine('/regex-ad-[0-9]+/'), null)
+assert.equal(convertFilterLine('/regex-ad-[0-9]+/').condition.regexFilter, 'regex-ad-[0-9]+')
 assert.equal(convertFilterLine('||ad.com^$domain=site.*'), null)
 assert.equal(convertFilterLine('@@||site.com^$elemhide'), null)
 assert.equal(convertFilterLine('@@||site.com^$csp=script-src'), null)

@@ -10,7 +10,9 @@
 //     $third-party / ~third-party, $domain / $from, and Brave's Standard vs
 //     Aggressive first-party split.
 
-const ALL_RESOURCE_TYPES = [
+import { preprocess } from './lists.js'
+
+export const ALL_RESOURCE_TYPES = [
   'main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font',
   'object', 'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'other'
 ]
@@ -53,6 +55,23 @@ const COSMETIC_EXCEPTION_OPTS = new Set([
 const ASCII_RE = /^[\x20-\x7e]+$/
 const DOMAIN_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/
 const PARAM_RE = /^[A-Za-z0-9_.-]+$/
+
+// RE2 (used by Chrome) has no lookaround or backreferences
+export function isRe2Compatible (re) {
+  if (!ASCII_RE.test(re) || re.length > 500) return false
+  if (/\(\?[=!<]/.test(re) || /\\[1-9]/.test(re)) return false
+  // RE2 caps repetitions at 1000; large counted repeats also blow Chrome's 2 KB budget
+  if ([...re.matchAll(/\{(\d+)(?:,(\d*))?\}/g)].some((m) => Math.max(+m[1], +(m[2] || 0)) > 60)) return false
+  try { return !!new RegExp(re) } catch { return false }
+}
+
+// `$badfilter` cancels the rule that is identical apart from that option
+function canonical (line) {
+  const i = line.lastIndexOf('$')
+  if (i < 0) return line
+  const opts = line.slice(i + 1).split(',').filter((o) => o !== 'badfilter').sort()
+  return opts.length ? line.slice(0, i) + '$' + opts.join(',') : line.slice(0, i)
+}
 
 export function isValidDnrDomain (d) {
   return !!d && d.length <= 253 && DOMAIN_RE.test(d)
@@ -125,8 +144,9 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
     pattern = pattern.slice(2)
   }
 
-  // Skip regex network rules (Chrome caps total regex rules at 1000 globally)
-  if (isRegex(pattern)) return null
+  // Chrome allows 1000 regex rules; convertFilterList enforces the budget
+  const regex = isRegex(pattern) ? pattern.slice(1, -1) : null
+  if (regex !== null && !isRe2Compatible(regex)) return null
 
   const rawOpts = optStr ? optStr.split(',').map((s) => s.trim()).filter(Boolean) : []
 
@@ -293,6 +313,11 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
       redirect: { transform: { queryTransform: { removeParams: [removeParam] } } }
     }
     priority = important ? 21 : 2
+  } else if (redirectRuleOnly && !exception && (pattern === '' || pattern === '*' || regex !== null)) {
+    // `redirect-rule` means "IF another rule blocks it, serve this instead". DNR
+    // can't express the "if": `*$script,redirect-rule=noopjs,domain=x.com` would
+    // replace every script on x.com. Only keep it for a specific address.
+    return null
   } else if (redirectName) {
     const extPath = redirectMap[redirectName]
     if (extPath) {
@@ -314,6 +339,9 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
   const pureDomain = parsePureDomain(pattern)
   if (pureDomain && !matchCase) {
     reqInclude.add(pureDomain)
+  } else if (regex !== null) {
+    condition.regexFilter = regex
+    if (matchCase) condition.isUrlFilterCaseSensitive = true
   } else if (pattern && pattern !== '*') {
     if (!isValidUrlFilter(pattern)) return null
     condition.urlFilter = pattern
@@ -329,7 +357,8 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
   if (initExclude.size) condition.excludedInitiatorDomains = [...initExclude]
 
   // Must have at least one URL/domain constraint so we never accidentally block everything
-  if (!condition.urlFilter && !condition.requestDomains && !condition.initiatorDomains) {
+  // (removing a tracking parameter everywhere is fine)
+  if (!removeParam && !condition.urlFilter && !condition.regexFilter && !condition.requestDomains && !condition.initiatorDomains) {
     return null
   }
 
@@ -357,7 +386,10 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
     if (!exception && !removeParam) excludeTypes.add('main_frame')
     if (excludeTypes.size >= ALL_RESOURCE_TYPES.length) return null
     condition.excludedResourceTypes = [...excludeTypes]
-  } else if (!exception && !removeParam) {
+  } else if (removeParam) {
+    // Without explicit types DNR skips main_frame, where it matters most
+    condition.resourceTypes = ['main_frame', 'sub_frame', 'xmlhttprequest']
+  } else if (!exception) {
     // Standard ABP subresource rule: never block top-level navigation
     condition.excludedResourceTypes = ['main_frame']
   }
@@ -383,6 +415,21 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
 }
 
 /**
+ * Rules that strip query parameters. Chrome applies one redirect at a time and
+ * counts a rule that changes nothing as "applied", so a rule must only match
+ * addresses that really contain the parameter. Parameters are grouped so an
+ * address with many of them is cleaned in few redirects.
+ */
+export function removeParamRules (names, condition, priority) {
+  const action = (list) => ({ type: 'redirect', redirect: { transform: { queryTransform: { removeParams: list } } } })
+  if (condition.urlFilter || condition.regexFilter) return [{ priority, action: action(names), condition }]
+  return names.map((name, i) => {
+    const start = i - i % 50
+    return { priority: priority + 1, action: action(names.slice(start, start + 50)), condition: { ...condition, urlFilter: `^${name}=` } }
+  })
+}
+
+/**
  * Convert a full filter list text into an array of Chrome DNR rules.
  * Merges pure `requestDomains` rules with identical action/condition into chunks
  * (cutting rule count by ~5x to stay comfortably inside Chrome's static quota),
@@ -396,28 +443,44 @@ export function convertFilterList (text, {
   redirectMap = {},
   priorityOffset = 0,
   mergeDomains = true,
-  domainChunkSize = 1000
+  domainChunkSize = 1000,
+  maxRegex = 1000
 } = {}) {
+  text = preprocess(text).text
+  const lines = text.split(/\r?\n/).map((l) => l.trim())
+  const bad = new Set(lines.filter((l) => l[0] !== '!' && /[$,]badfilter(,|$)/.test(l)).map(canonical))
+  let regexCount = 0
   const rawRules = []
   const seen = new Set()
   let skipped = 0
 
-  for (const line of text.split(/\r?\n/)) {
+  for (const line of lines) {
+    if (bad.size && bad.has(canonical(line))) { skipped++; continue }
     const rule = convertFilterLine(line, { mode, redirectMap, priorityOffset })
     if (!rule) { skipped++; continue }
+    if (rule.condition.regexFilter && regexCount >= maxRegex) { skipped++; continue }
     const key = JSON.stringify(rule)
     if (seen.has(key)) continue
     seen.add(key)
+    if (rule.condition.regexFilter) regexCount++
     rawRules.push(rule)
   }
 
   let finalRules = rawRules
   if (mergeDomains) {
     const groups = new Map()
+    const params = new Map()
     const merged = []
     for (const r of rawRules) {
       const c = r.condition
-      if (!c.urlFilter && c.requestDomains && c.requestDomains.length === 1 && !c.excludedRequestDomains) {
+      const remove = r.action.redirect?.transform?.queryTransform?.removeParams
+      if (remove) {
+        const key = JSON.stringify([r.priority, c])
+        if (!params.has(key)) params.set(key, { template: r, names: [] })
+        params.get(key).names.push(...remove)
+        continue
+      }
+      if (!c.urlFilter && !c.regexFilter && c.requestDomains && c.requestDomains.length === 1 && !c.excludedRequestDomains) {
         const key = JSON.stringify([
           r.priority, r.action, c.domainType, c.resourceTypes,
           c.excludedResourceTypes, c.initiatorDomains, c.excludedInitiatorDomains
@@ -429,6 +492,7 @@ export function convertFilterList (text, {
         merged.push(r)
       }
     }
+    for (const { template, names } of params.values()) merged.push(...removeParamRules(names, template.condition, template.priority))
     for (const { template, domains } of groups.values()) {
       const arr = [...domains]
       for (let i = 0; i < arr.length; i += domainChunkSize) {

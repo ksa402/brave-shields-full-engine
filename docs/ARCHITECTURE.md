@@ -26,30 +26,57 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | `third_party/blink/renderer/core/farbling/brave_session_cache.cc` | Canvas pixel perturbation, random strings, farbled integers | `pageProtections()` in `shared/farbling.js` |
 | `third_party/blink/renderer/platform/brave_audio_farbling_helper.cc` | Audio farbling | `pageProtections()` in `shared/farbling.js` |
 | Brave farbling service | Per-session, per-site token | `farblingToken()` in `background/main.js` |
+| Cookie and JavaScript content settings | Cookie and script blocking | `background/controls.js` |
+| URL sanitizer ("Copy clean link") | Drops the parameters in `clean-urls.json` | `cleanUrl()` in `background/menus.js` |
+| `components/cosmetic_filters/resources/data/element_picker.ts` | "Block element" | `content/picker.js` (written from scratch) |
 | Shields panel, brave://settings/shields | UI | `popup/`, `options/` |
 
-## Popup blocking (not in Brave)
+## Editions and packages
 
-`background/popups.js`. `content.js` reports each trusted `pointerdown`/`mousedown`/Enter with the link under it and whether the target is interactive. When `webNavigation.onCreatedNavigationTarget` reports a new tab, the blocker compares where the user meant to go with where the tab went, and keeps checking the tab's redirects for 10 seconds.
+`npm run build` writes six folders to `dist/`, named `<edition>-<package>`.
 
-## Twitch ad blocking (not in Brave)
+**Editions.** The source is the `plus` edition. `brave` is the same code with `shared/edition.js` set to `PLUS = false`, which:
 
-`vendor/twitch-ad-solutions/vaft-ublock-origin.js` (MIT) + `extension/shared/twitch.js`. `tools/build.mjs` strips the uBO resource header and generates:
+- removes the keys of Plus features from the settings, so nothing can switch them on
+- leaves out the extra lists and the Twitch script
+- removes the controls marked `data-plus` from the interface
 
-- `twitch/vaft.js`: registered dynamically via `chrome.scripting.registerContentScripts` in `world: 'MAIN'` at `document_start` on `*://*.twitch.tv/*` in MV3.
-- `twitch/vaft_mv2.js`: loaded only on `*://*.twitch.tv/*` in MV2 and injected by `content.js` when `twitchAdblock` and Shields/Adblock are enabled.
+**Packages.**
 
-Stream Display Ads (L-bar / lower-third banners) are hidden via user-origin CSS (`TWITCH_SDA_CSS`), pinning the player back to 100% size.
+| Package | Background | Network layer | Page scripts |
+|---|---|---|---|
+| `chromium-mv2` | `background/main.js` | `webRequest` + WASM engine | inline script, with a one-time nonce added to strict CSPs (`background/csp.js`) |
+| `firefox` | the same, behind `firefox/compat.js` | the same | the same |
+| `chromium-mv3` | `mv3/background/sw.js` | `declarativeNetRequest` (`mv3/background/dnr.js`) | `chrome.scripting` in the page's world, which page CSPs don't affect |
 
-## Chrome Manifest V3 build (`dist/mv3/`)
+`firefox/compat.js` provides `chrome.*` on top of Firefox's `browser.*`, and translates `webRequest` details to Chromium's. Firefox has no `contentSettings` API, so scripts are blocked through the page's CSP and cookies through `privacy.websites.cookieConfig` plus headers.
 
-Built from the same codebase by `tools/build.mjs`:
+## MV3 network rules
 
-- **Network blocking (`background/abp-to-dnr.js`, `mv3/background/dnr.js`):** Brave's bundled lists are converted at build time into 12 static DNR rulesets. Pure domain rules (`||domain^`) with identical conditions are merged into `requestDomains` chunks (1,000 domains per rule), compressing ~130k Standard rules into ~24k DNR rules (inside Chrome's 30k guaranteed static quota) and ~245k Aggressive rules into ~41k rules. Lists with `first_party_protections` emit separate `thirdParty` (`_std`) and `firstParty` (`_1p`) rulesets so Standard vs Aggressive behaves like Brave. Referenced `$redirect` targets are extracted from `resources.json` into `dist/mv3/redirects/`. Custom filters and any non-bundled catalog lists enabled by the user are compiled into dynamic DNR rules (IDs `1..19999`).
-- **Privacy & overrides (`dnr.js`):** Query filtering (`query-filter.json`), `Sec-GPC`, `Referrer-Policy`, reduced `Accept-Language`, cookie stripping, HTTPS upgrades (`upgradeScheme` with Brave's exception list), and per-site Shields/Adblock OFF (`allowAllRequests`, priority `90000`/`100000`) are managed as atomic dynamic DNR rules (IDs `20000..24999`).
-- **Service Worker (`mv3/background/sw.js`):** Restores Brave's real `adblock-rust` WASM engine from IndexedDB in ~25 ms for cosmetic filtering, procedural filters, domain-block interstitials and popup URL checks. Persists the farbling session key and session HTTP/domain allowances in `chrome.storage.session` across service worker restarts. Injects `pageProtections` natively into `world: 'MAIN'` via `chrome.scripting.executeScript` (bypassing page CSP) and user stylesheets via `chrome.scripting.insertCSS({ origin: 'USER' })`.
+`background/abp-to-dnr.js` converts filter lists to DNR rules, at build time for the packaged lists and in the browser for everything else.
 
-## Request flow
+- Lists that Brave puts in its default engine become two rulesets: third-party (Standard) and first-party (Aggressive only). When only some sites are Aggressive, an allow rule turns the first-party one off everywhere else.
+- `redirect-rule` means "if something else blocks this, serve that instead", which DNR can't express. It's only converted for a specific address. Otherwise `*$script,redirect-rule=noopjs,domain=x.com` would replace every script on x.com.
+- `$badfilter` is resolved during conversion.
+- A rule that removes a parameter only matches addresses that contain it. Chrome counts a redirect that changes nothing as applied, and it would hide other rules.
+- When a packaged list is updated, the added lines become dynamic rules. Removed lines stay active until the next release.
+- Priorities are listed at the top of `dnr.js`.
+
+Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `scriptlet-calls.js` reads which ones to run, with which arguments, from what the engine generates for the page.
+
+## Popup blocking (Plus)
+
+`background/popups.js`. `content.js` reports each real `pointerdown`/`mousedown`/Enter with the link under it and whether the target is interactive. When `webNavigation.onCreatedNavigationTarget` reports a new tab, the blocker compares where the user meant to go with where the tab went, and keeps checking the tab's redirects for 10 seconds.
+
+## Twitch (Plus)
+
+`vendor/twitch-ad-solutions/vaft-ublock-origin.js` (MIT), unchanged, only on `twitch.tv`. MV3 registers it as a page-world content script; the others inject it with the other page scripts. Display ads around the player are hidden with CSS (`shared/twitch.js`).
+
+## Messages
+
+Content scripts run inside web pages, so the background only accepts five message types from them (`FROM_PAGES` in `background/messages.js`). Everything that changes settings must come from the extension's own pages.
+
+## Request flow (MV2, Firefox)
 
 1. **Top-level navigation** (`main_frame`), in Brave's order:
    debounce → query filter → HTTPS upgrade → domain blocking.
@@ -58,7 +85,8 @@ Built from the same codebase by `tools/build.mjs`:
    - in Standard mode, first-party matches from the default engine are dropped (exceptions are kept)
    - the additional engine always runs, seeded with the default engine's results
    - blocked requests with a `$redirect` resource are served that neutered resource (Brave's `mock_data_url`); others are cancelled
-3. **Headers**: GPC, cookie stripping (cross-site or all), referrer capping, reduced `Accept-Language`, `$csp`.
+3. **Headers**: GPC, referrer capping, reduced `Accept-Language`, `$csp`.
+4. **Cookies** are left to the browser's own cookie rules (`background/controls.js`), so partitioned cookies keep working.
 
 ## Frame flow
 
@@ -98,4 +126,6 @@ It reaches the frame two ways, and whichever arrives first wins:
 | `debounce.json`, `clean-urls.json`, `https-upgrade-exceptions-list.txt`, `webcompat-exceptions.json`, … | Local data files (`afalakplffnnnlkncjhbmahjfjhmlkal`) |
 | `query-filter.json` | Query filter (`cemdlagocoimleflkfkjoihojfainiho`) |
 
-Compiled engines are cached in IndexedDB, keyed by the enabled lists and their versions. Startup restores them in about 25 ms instead of re-parsing every list.
+Every 24 hours the rule files are refreshed from [adblock-lists](https://github.com/brave/adblock-lists) and [adblock-resources](https://github.com/brave/adblock-resources), and each enabled list from its sources. A download is rejected if it doesn't look like what it should be, or if a list suddenly loses most of its rules. `resources.json` there only holds Brave's own scriptlets, so it's laid over the packaged file, and only outside MV3.
+
+The two compiled engines are cached separately in IndexedDB, keyed by their lists and versions. Editing a custom filter only recompiles the small one.

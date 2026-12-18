@@ -8,6 +8,8 @@
 import init, { EngineBuilder, Shields, registrable_domain as wasmDomain, same_site as wasmSameSite } from '../engine/shields_engine.js'
 import { settings } from './settings.js'
 import { PopupFilters } from './popups.js'
+import { PLUS } from '../shared/edition.js'
+import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
 
 // Lists that only make sense in Brave for iOS
 const SKIP_LISTS = new Set(['9F38E77A-64AA-4C5F-AF37-727CAE1266FF'])
@@ -45,6 +47,34 @@ function popupLines (text) {
   return out
 }
 
+// Brave's rule files, refreshed from the same repositories Brave builds its
+// components from. `check` rejects anything that doesn't have the right shape.
+const LISTS_REPO = 'https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/'
+const RES_REPO = 'https://raw.githubusercontent.com/brave/adblock-resources/master/'
+export function mergeResources (base, overlay) {
+  const all = new Map(base.map((r) => [r.name, r]))
+  for (const r of overlay) all.set(r.name, r)
+  return [...all.values()]
+}
+const isRuleArray = (t) => { const j = JSON.parse(t); return Array.isArray(j) && j.length > 0 && j.every((r) => Array.isArray(r.include)) }
+const BRAVE_DATA = {
+  'debounce.json': { url: LISTS_REPO + 'debounce.json', check: isRuleArray },
+  'query-filter.json': { url: LISTS_REPO + 'query-filter.json', check: isRuleArray },
+  'clean-urls.json': { url: LISTS_REPO + 'clean-urls.json', check: isRuleArray },
+  'webcompat-exceptions.json': { url: LISTS_REPO + 'webcompat-exceptions.json', check: isRuleArray },
+  'https-upgrade-exceptions-list.txt': { url: LISTS_REPO + 'https-upgrade-exceptions-list.txt', check: (t) => t.length > 0 && !t.includes('<') },
+  'list_catalog.json': { url: RES_REPO + 'filter_lists/list_catalog.json', check: (t) => { const j = JSON.parse(t); return Array.isArray(j) && j.length > 20 && j.every((e) => e.uuid && Array.isArray(e.sources)) } },
+  // Scriptlets are code. MV3 ships them inside the package, so only MV2 updates
+  // them. This file holds Brave's own scriptlets; the rest (from uBlock Origin)
+  // comes with the package, so the download is laid over it.
+  'resources.json': {
+    url: RES_REPO + 'dist/resources.json',
+    mv2Only: true,
+    check: (t) => { const j = JSON.parse(t); return Array.isArray(j) && j.length > 20 && j.every((r) => r.name && typeof r.content === 'string') },
+    merge: (packaged, t) => JSON.stringify(mergeResources(JSON.parse(packaged), JSON.parse(t)))
+  }
+}
+
 async function fetchText (path) {
   const r = await fetch(chrome.runtime.getURL(path))
   if (!r.ok) throw new Error(`${path}: ${r.status}`)
@@ -56,10 +86,11 @@ class EngineManager {
     this.shields = null
     this.catalog = []
     this.ready = false
-    const mode = typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().manifest_version === 3 ? 'mv3' : 'mv2'
-    this.status = { state: 'loading', mode, builtAt: 0, lists: 0, error: null }
+    this.mode = chrome.runtime.getManifest().manifest_version === 3 ? 'mv3' : 'mv2'
+    this.status = { state: 'loading', mode: this.mode, builtAt: 0, lists: 0, error: null, missing: [] }
     this.listeners = []
     this.popupFilters = new PopupFilters()
+    this.queue = Promise.resolve()
   }
 
   etld1 (url) { return this.wasmLoaded ? wasmDomain(url) : '' }
@@ -68,103 +99,131 @@ class EngineManager {
   async init () {
     await init({ module_or_path: chrome.runtime.getURL('engine/shields_engine_bg.wasm') })
     this.wasmLoaded = true
-    this.catalog = JSON.parse(await fetchText('data/list_catalog.json'))
-      .filter((e) => !SKIP_LISTS.has(e.uuid))
-    this.resourcesJson = await fetchText('data/resources.json')
     // lists that were enabled in the Brave install the data was imported from
     try { this.braveEnabled = new Set(JSON.parse(await fetchText('data/lists/index.json'))) } catch { this.braveEnabled = new Set() }
+    await this.loadCatalog()
     await this.load()
   }
 
-  uiLanguage () {
-    return (chrome.i18n.getUILanguage() || navigator.language || 'en').slice(0, 2).toLowerCase()
+  // Downloaded Brave data file > the copy in the package
+  async dataText (name) {
+    const version = chrome.runtime.getManifest().version
+    const c = await kvGet('data:' + name)
+    // a newer extension package may carry newer data than an old download
+    if (c && c.version === version) return c.text
+    return fetchText('data/' + name)
+  }
+
+  async loadCatalog () {
+    this.resourcesJson = await this.dataText('resources.json')
+    const brave = JSON.parse(await this.dataText('list_catalog.json')).filter((e) => !SKIP_LISTS.has(e.uuid))
+    this.braveCatalog = brave.map((e) => ({ ...e, group: (e.langs || []).length ? 'regional' : 'brave' }))
+    this.refreshCatalog()
+  }
+
+  refreshCatalog () {
+    this.catalog = [...this.braveCatalog, ...(PLUS ? EXTRA_LISTS : []), ...settings.global.subscriptions.map(subscriptionEntry)]
+  }
+
+  // The browser's own language and the ones it asks sites for
+  languages () {
+    return new Set([chrome.i18n.getUILanguage(), ...(navigator.languages || [])].filter(Boolean).map((l) => l.slice(0, 2).toLowerCase()))
   }
 
   isEnabled (entry) {
     const o = settings.global.lists[entry.uuid]
     if (typeof o === 'boolean') return o
     if (entry.default_enabled) return true
-    if (this.braveEnabled.has(entry.uuid)) return true // enabled in the user's Brave
-    if (settings.global.autoRegionalLists && (entry.langs || []).includes(this.uiLanguage())) return true
-    return false
+    // regional lists follow the user's languages, not the Brave the data came from
+    if ((entry.langs || []).length) return settings.global.autoRegionalLists && entry.langs.some((l) => this.languages().has(l))
+    return this.braveEnabled.has(entry.uuid)
   }
 
   enabledLists () {
     return this.catalog.filter((e) => this.isEnabled(e))
   }
 
-  // Newest text for a list: downloaded update > bundled copy from Brave > download now
-  async listText (entry) {
+  bundledText (entry) { return fetchText(`data/lists/${entry.uuid}.txt`) }
+
+  // { text, updated }: downloaded update > bundled copy from Brave > download now
+  async listInfo (entry) {
     const cached = await kvGet('list:' + entry.uuid)
-    if (cached) return cached.text
-    try {
-      return await fetchText(`data/lists/${entry.uuid}.txt`)
-    } catch {
-      const text = await this.download(entry)
-      await kvSet('list:' + entry.uuid, { text, at: Date.now() })
-      return text
+    if (cached) return { text: cached.text, updated: true }
+    if (entry.group === 'brave' || entry.group === 'regional') {
+      try { return { text: await this.bundledText(entry), updated: false } } catch {}
     }
+    const text = await this.download(entry)
+    await kvSet('list:' + entry.uuid, { text, at: Date.now() })
+    return { text, updated: true }
   }
+
+  async listText (entry) { return (await this.listInfo(entry)).text }
 
   async download (entry) {
-    const parts = []
-    for (const src of entry.sources || []) {
-      const r = await fetch(src.url, { cache: 'no-store' })
-      if (!r.ok) throw new Error(`${src.url}: HTTP ${r.status}`)
-      parts.push(await r.text())
-    }
-    return parts.join('\n')
+    if (!(entry.sources || []).length) throw new Error(`${entry.title}: no source`)
+    return (await Promise.all(entry.sources.map((src) => downloadList(src.url)))).join('\n')
   }
 
-  async configKey (lists) {
+  load (opts) {
+    this.queue = this.queue.then(() => this._load(opts))
+    return this.queue
+  }
+
+  // One engine: restored from cache, or compiled when its lists changed
+  async part (name, lists, custom, force) {
     const versions = []
-    for (const e of lists) {
-      const c = await kvGet('list:' + e.uuid)
-      versions.push(e.uuid + '@' + (c ? c.at : 'bundled'))
+    for (const e of lists) versions.push(e.uuid + '@' + ((await kvGet('list:' + e.uuid))?.at || 'bundled'))
+    const key = await hashString([chrome.runtime.getManifest().version, ...versions, custom].join('|'))
+    if (!force) {
+      const cache = await kvGet('engine:' + name)
+      if (cache && cache.key === key) return { ...cache, missing: [] }
     }
-    return hashString(chrome.runtime.getManifest().version + '|' + versions.join(',') + '|' + settings.global.customFilters)
+    const builder = new EngineBuilder()
+    const missing = []
+    let popup = ''
+    const texts = await Promise.all(lists.map((e) => this.listText(e).catch((err) => {
+      console.warn('list unavailable:', e.title, err.message)
+      missing.push(e.title)
+      return null
+    })))
+    texts.forEach((text, i) => {
+      if (text === null) return
+      builder.add_list(text, lists[i].permission_mask || 0)
+      popup += popupLines(text)
+    })
+    if (custom.trim()) { builder.add_list(custom, 0); popup += popupLines(custom) }
+    const built = { key, dat: builder.build(), popup }
+    // don't cache an engine with holes: the next load retries the missing lists
+    if (!missing.length) await kvSet('engine:' + name, built)
+    return { ...built, missing }
   }
 
-  async load ({ force = false } = {}) {
+  async _load ({ force = false } = {}) {
     this.status = { ...this.status, state: 'loading', error: null }
     this.emit()
     try {
+      this.refreshCatalog()
       const lists = this.enabledLists()
-      const key = await this.configKey(lists)
-      let shields = null
-      let popupText = ''
-      if (!force) {
-        const cache = await kvGet('engine')
-        if (cache && cache.key === key) {
-          try { shields = Shields.deserialize(cache.default, cache.additional); popupText = cache.popup || '' } catch (e) { console.warn('engine cache unusable', e) }
-        }
-      }
-      if (!shields) {
-        const t = performance.now()
-        const d = new EngineBuilder()
-        const a = new EngineBuilder()
-        for (const e of lists) {
-          let text
-          try { text = await this.listText(e) } catch (err) { console.warn('list unavailable', e.title, err); continue }
-          ;(e.first_party_protections ? d : a).add_list(text, e.permission_mask || 0)
-          popupText += popupLines(text)
-        }
-        if (settings.global.customFilters.trim()) {
-          a.add_list(settings.global.customFilters, 0)
-          popupText += popupLines(settings.global.customFilters)
-        }
-        shields = new Shields(d, a)
-        await kvSet('engine', { key, default: shields.serialize_default(), additional: shields.serialize_additional(), popup: popupText })
-        console.log(`Shields engine built in ${Math.round(performance.now() - t)} ms from ${lists.length} lists`)
+      const d = await this.part('default', lists.filter((e) => e.first_party_protections), '', force)
+      const a = await this.part('additional', lists.filter((e) => !e.first_party_protections), settings.global.customFilters, force)
+      let shields
+      try {
+        shields = Shields.deserialize(d.dat, a.dat)
+      } catch (e) {
+        if (force) throw e
+        console.warn('engine cache unusable, rebuilding', e)
+        return this._load({ force: true })
       }
       shields.use_resources(this.resourcesJson)
       const pf = new PopupFilters()
-      pf.addList(popupText)
+      pf.addList(d.popup + a.popup)
+      const old = this.shields
       this.popupFilters = pf
-      if (this.shields) this.shields.free()
       this.shields = shields
+      if (old) old.free()
       this.ready = true
-      this.status = { ...this.status, state: 'ready', builtAt: Date.now(), lists: lists.length, error: null }
+      const missing = [...d.missing, ...a.missing]
+      this.status = { ...this.status, state: 'ready', builtAt: Date.now(), lists: lists.length - missing.length, error: null, missing }
     } catch (e) {
       console.error(e)
       this.status = { ...this.status, state: this.ready ? 'ready' : 'error', error: String(e) }
@@ -172,37 +231,59 @@ class EngineManager {
     this.emit()
   }
 
-  // Download every enabled list from its sources (Brave's component updater)
-  async updateLists () {
-    const lists = this.enabledLists()
-    const errors = []
+  // Brave's rule files. Returns how many changed.
+  async updateBraveData (errors) {
     let changed = 0
-    for (const e of lists) {
-      if (!e.sources || !e.sources.length) continue
+    const version = chrome.runtime.getManifest().version
+    await Promise.all(Object.entries(BRAVE_DATA).map(async ([name, f]) => {
+      if (f.mv2Only && this.mode !== 'mv2') return
       try {
-        const text = await this.download(e)
-        const prev = await kvGet('list:' + e.uuid)
-        if (!prev || prev.text !== text) {
-          await kvSet('list:' + e.uuid, { text, at: Date.now() })
+        const r = await fetch(f.url, { cache: 'no-cache', credentials: 'omit' })
+        if (!r.ok) throw new Error(`HTTP ${r.status}`)
+        let text = await r.text()
+        if (!f.check(text)) throw new Error('unexpected format')
+        if (f.merge) text = f.merge(await fetchText('data/' + name), text)
+        if (text !== await this.dataText(name)) {
+          await kvSet('data:' + name, { text, version, at: Date.now() })
           changed++
         }
-      } catch (err) {
-        errors.push(`${e.title}: ${err.message}`)
-      }
-    }
-    await settings.setGlobal({ lastListUpdate: Date.now() })
-    if (changed) await this.load()
-    return { changed, errors }
+      } catch (err) { errors.push(`${name}: ${err.message}`) }
+    }))
+    if (changed) await this.loadCatalog()
+    return changed
+  }
+
+  // Brave's component updater: rule files, then every enabled list
+  async updateLists () {
+    const errors = []
+    const data = await this.updateBraveData(errors)
+    const lists = this.enabledLists().filter((e) => (e.sources || []).length)
+    let changed = 0
+    await Promise.all(lists.map(async (e) => {
+      try {
+        const text = await this.download(e)
+        const prev = await this.listText(e).catch(() => '')
+        // a list that suddenly loses most of its rules is a broken download
+        if (prev.length > 50000 && text.length < prev.length / 3) throw new Error('the new version is suspiciously small')
+        if (prev !== text) { await kvSet('list:' + e.uuid, { text, at: Date.now() }); changed++ }
+      } catch (err) { errors.push(`${e.title}: ${err.message}`) }
+    }))
+    if (lists.length && errors.length < lists.length) await settings.setGlobal({ lastListUpdate: Date.now() })
+    if (changed || data) await this.load()
+    return { changed: changed + data, errors }
   }
 
   maybeScheduleUpdate () {
-    chrome.alarms.create('update-lists', { periodInMinutes: 60 })
+    chrome.alarms.create('update-lists', { periodInMinutes: 60, delayInMinutes: 2 })
   }
 
+  // Returns true when something was reloaded
   async onAlarm () {
     if (Date.now() - (settings.global.lastListUpdate || 0) > UPDATE_INTERVAL_MS) {
-      await this.updateLists()
+      return (await this.updateLists()).changed > 0
     }
+    if (this.status.missing.length) { await this.load(); return true }
+    return false
   }
 
   onChange (fn) { this.listeners.push(fn) }

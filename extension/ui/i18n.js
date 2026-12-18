@@ -1,3 +1,5 @@
+import { PLUS } from '../shared/edition.js'
+
 // UI strings (Arabic / English), chosen from the browser language.
 const STRINGS = {
   en: {
@@ -11,6 +13,16 @@ const STRINGS = {
     cookies: 'Block cookies', cookiesAll: 'All', cookiesCross: 'Cross-site', forget: 'Forget me when I close this site',
     settings: 'Global Shields defaults', notWeb: 'Shields work on web pages (http/https).',
     engineLoading: 'Loading engine…', engineError: 'Engine error',
+    // optional features
+    pick: 'Block element', zap: 'Remove once', optional: 'Optional, off by default',
+    scripts3p: 'Block third-party scripts (breaks many sites)', frames3p: 'Block third-party frames', fonts: 'Block remote fonts',
+    extraTitle: 'Extra protection', extraHint: 'Ideas from uBlock Origin, AdGuard and others. Not part of Brave Shields, so all of them are off until you turn them on.',
+    webrtc: 'Prevent WebRTC from leaking your local IP address', noPrefetch: 'Don’t preload links before they’re clicked', noNotifications: 'Block notification permission prompts',
+    cspReports: 'Block security-policy (CSP) reports', forceEnglish: 'Ask sites for their English (US) version', noPings: 'Disable link-click pings and Chrome’s ad APIs',
+    groupOn: 'Enabled', groupBrave: 'Brave', groupRegional: 'Regional', groupAdguard: 'AdGuard', groupUblock: 'uBlock Origin', groupSecurity: 'Security', groupOther: 'Other', groupCustom: 'Added by you',
+    addList: 'Add list', addListPlaceholder: 'https://… address of a filter list', listAdded: 'Added', listExists: 'This list is already added.', listBadUrl: 'Enter an https:// address.', remove: 'Remove',
+    missing: 'Could not download', dropped: 'rules don’t fit Chrome’s limit and only apply to element hiding. Turn off a large list to make room.',
+    backupTitle: 'Backup', backupHint: 'Saves all settings, custom filters and added lists to a file.', exportBtn: 'Export', importBtn: 'Import…', imported: 'Settings restored.', importFailed: 'This file isn’t a Shields backup.',
     // options
     optionsTitle: 'Shields settings', engine: 'Engine', listsEnabled: 'lists enabled', builtAt: 'Built',
     lastUpdate: 'Last list update', never: 'never', updateNow: 'Update lists now', updating: 'Updating…',
@@ -32,6 +44,15 @@ const STRINGS = {
     httpsText: 'Shields is set to Strict HTTPS upgrades. The site could not be loaded over HTTPS.', loadHttp: 'Load it over HTTP'
   },
   ar: {
+    pick: 'حجب عنصر', zap: 'إزالة مؤقتة', optional: 'اختياري ومطفأ افتراضياً',
+    scripts3p: 'حجب سكربتات المواقع الأخرى (يعطّل مواقع كثيرة)', frames3p: 'حجب إطارات المواقع الأخرى', fonts: 'حجب الخطوط الخارجية',
+    extraTitle: 'حماية إضافية', extraHint: 'أفكار من uBlock Origin وAdGuard وغيرهما. ليست من Brave Shields، لذلك كلها مطفأة حتى تفعّلها.',
+    webrtc: 'منع WebRTC من كشف عنوان IP المحلي', noPrefetch: 'عدم تحميل الروابط مسبقاً قبل الضغط عليها', noNotifications: 'حجب طلبات إذن الإشعارات',
+    cspReports: 'حجب تقارير سياسة الأمان (CSP)', forceEnglish: 'طلب النسخة الإنجليزية (US) من المواقع', noPings: 'إيقاف إشعارات الضغط على الروابط وواجهات Chrome الإعلانية',
+    groupOn: 'المفعّلة', groupBrave: 'Brave', groupRegional: 'إقليمية', groupAdguard: 'AdGuard', groupUblock: 'uBlock Origin', groupSecurity: 'أمان', groupOther: 'أخرى', groupCustom: 'أضفتها أنت',
+    addList: 'إضافة قائمة', addListPlaceholder: 'https://… رابط قائمة الحجب', listAdded: 'تمت الإضافة', listExists: 'هذه القائمة مضافة من قبل.', listBadUrl: 'أدخل رابطاً يبدأ بـ https://', remove: 'حذف',
+    missing: 'تعذّر تحميل', dropped: 'قاعدة تجاوزت حد Chrome وتعمل لإخفاء العناصر فقط. أطفئ قائمة كبيرة لتوفير مساحة.',
+    backupTitle: 'نسخة احتياطية', backupHint: 'تحفظ كل الإعدادات والفلاتر المخصصة والقوائم المضافة في ملف.', exportBtn: 'تصدير', importBtn: 'استيراد…', imported: 'تمت استعادة الإعدادات.', importFailed: 'هذا الملف ليس نسخة احتياطية للدرع.',
     shieldsUp: 'الدرع مُفعّل', shieldsDown: 'الدرع مُطفأ',
     shieldsUpHint: 'لهذا الموقع', shieldsDownHint: 'الموقع لا يعمل؟ الحماية متوقفة لهذا الموقع.',
     blocked: 'متتبعات وإعلانات محجوبة', advanced: 'خيارات متقدمة', blockedList: 'العناصر المحجوبة',
@@ -67,6 +88,9 @@ export const lang = (navigator.language || 'en').toLowerCase().startsWith('ar') 
 export const t = (k) => STRINGS[lang][k] ?? STRINGS.en[k] ?? k
 
 export function localize (root = document) {
+  // controls for features the plain edition doesn't have
+  if (!PLUS) for (const el of root.querySelectorAll('[data-plus]')) el.remove()
+  if (typeof browser !== 'undefined' && browser.runtime?.getBrowserInfo) for (const el of root.querySelectorAll('[data-chromium]')) el.remove()
   document.documentElement.lang = lang
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n)

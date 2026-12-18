@@ -14,9 +14,14 @@ Thanks for your interest! Issues and pull requests are welcome.
 npm ci
 npm run build      # needs Rust + wasm32 target + wasm-bindgen-cli 0.2.130
 npm test
+node tools/test/e2e.mjs chromium-mv3 "<path to Chrome>" plus   # or chromium-mv2 / firefox, and brave
 ```
 
-Load `extension/` unpacked in an MV2-capable Chromium browser (e.g. Helium) and turn off other content blockers.
+Load one of the folders in `dist/` unpacked and turn off other content blockers. CI runs the end-to-end tests in Chrome and Firefox for both editions.
+
+## Editions
+
+The `brave` edition contains only what Brave Shields does. Anything else belongs in `plus`: add its setting to `PLUS_SITE` or `PLUS_GLOBAL` in `settings.js`, mark its controls with `data-plus`, and keep it off by default unless most people would want it.
 
 ## Updating the engine
 

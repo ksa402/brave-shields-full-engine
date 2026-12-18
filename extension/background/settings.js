@@ -1,3 +1,6 @@
+import { validSubscriptionUrl } from './lists.js'
+import { PLUS } from '../shared/edition.js'
+
 // Shields settings: global defaults + per-site overrides, mirroring Brave's
 // Shields panel and brave://settings/shields. Kept in memory so the webRequest
 // handlers can read them synchronously, persisted to chrome.storage.local.
@@ -10,7 +13,11 @@ export const SITE_DEFAULTS = {
   fingerprinting: 'standard', //  'standard' | 'off'                  (Block fingerprinting)
   cookies: 'cross-site', //       'all' | 'cross-site' | 'off'        (Block cookies)
   forget: false, //               Forget me when I close this site
-  popups: true //                 Block popups, popunders and tab-unders
+  popups: true, //                Block popups, popunders and tab-unders
+  // Optional, off by default (uBlock Origin's "medium mode" style switches)
+  scripts3p: false, //            Block scripts from other sites
+  frames3p: false, //             Block frames from other sites
+  fonts: false //                 Block remote fonts
 }
 
 export const GLOBAL_DEFAULTS = {
@@ -22,9 +29,33 @@ export const GLOBAL_DEFAULTS = {
   reduceLanguage: true, //        Prevent sites from fingerprinting me based on my language
   autoRegionalLists: true, //     Enable the regional list for the browser language, like Brave
   twitchAdblock: true, //         Dedicated Twitch video & display ad blocking (TwitchAdSolutions vaft)
+  noPings: true, //               Disable hyperlink auditing and Chrome's ad APIs (Brave removes both)
+  // Optional, off by default
+  webrtc: false, //               Hide local/VPN-bypassing IP addresses from WebRTC
+  noPrefetch: false, //           Don't connect to links before they're clicked
+  noNotifications: false, //      Block notification permission prompts
+  cspReports: false, //           Block CSP violation reports
+  forceEnglish: false, //         Ask sites for their English (US) version
+  subscriptions: [], //           [{ url, title }] lists added by URL
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
   customFilters: '', //           "Create custom filters"
   lastListUpdate: 0
+}
+
+// Features Brave Shields doesn't have: gone in the plain edition, so nothing can
+// turn them on (unknown keys are ignored everywhere).
+export const PLUS_SITE = ['popups', 'scripts3p', 'frames3p', 'fonts']
+export const PLUS_GLOBAL = ['twitchAdblock', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish']
+if (!PLUS) {
+  for (const k of PLUS_SITE) delete SITE_DEFAULTS[k]
+  for (const k of PLUS_GLOBAL) delete GLOBAL_DEFAULTS[k]
+}
+
+const SITE_VALUES = {
+  adblock: ['aggressive', 'standard', 'off'],
+  https: ['strict', 'standard', 'off'],
+  fingerprinting: ['standard', 'off'],
+  cookies: ['all', 'cross-site', 'off']
 }
 
 class Settings {
@@ -57,34 +88,62 @@ class Settings {
     if (Object.keys(cur).length) this.sites[host] = cur
     else delete this.sites[host]
     await this.save()
-    this.emit({ type: 'site', host })
+    await this.emit({ type: 'site', host })
   }
 
   async setDefaults (patch) {
     Object.assign(this.defaults, patch)
     await this.save()
-    this.emit({ type: 'defaults' })
+    await this.emit({ type: 'defaults' })
   }
 
   async setGlobal (patch) {
     Object.assign(this.global, patch)
     await this.save()
-    this.emit({ type: 'global', keys: Object.keys(patch) })
+    await this.emit({ type: 'global', keys: Object.keys(patch) })
   }
 
-  // Everything back to Brave's defaults. Custom filters are user content: kept.
+  // Everything back to Brave's defaults. Custom filters and added lists are user
+  // content: kept (added lists are switched off).
   async resetAll () {
-    const { customFilters, lastListUpdate } = this.global
-    this.global = { ...GLOBAL_DEFAULTS, lists: {}, customFilters, lastListUpdate }
+    const { customFilters, subscriptions, lastListUpdate } = this.global
+    this.global = { ...GLOBAL_DEFAULTS, lists: {}, customFilters, subscriptions, lastListUpdate }
     this.defaults = { ...SITE_DEFAULTS }
     this.sites = {}
     await this.save()
-    this.emit({ type: 'global', keys: ['lists'] })
-    this.emit({ type: 'defaults' })
+    await this.emit({ type: 'all' })
   }
 
   onChange (fn) { this.listeners.push(fn) }
-  emit (e) { for (const fn of this.listeners) { try { fn(e) } catch (err) { console.error(err) } } }
+  // Resolves when every listener is done, so callers can reload a page knowing
+  // the new rules are in place.
+  emit (e) { return Promise.all(this.listeners.map(async (fn) => { try { await fn(e) } catch (err) { console.error(err) } })) }
+
+  exportData () {
+    const { lastListUpdate, ...global } = this.global
+    return { app: 'brave-shields-full-engine', format: 1, global, defaults: this.defaults, sites: this.sites }
+  }
+
+  // Only known keys with the right type and a known value get in
+  async importData (data) {
+    if (!data || data.app !== 'brave-shields-full-engine' || data.format !== 1) throw new Error('not a Shields backup')
+    const isObj = (o) => !!o && typeof o === 'object' && !Array.isArray(o)
+    const site = (o) => Object.fromEntries(Object.entries(isObj(o) ? o : {}).filter(([k, v]) =>
+      Object.hasOwn(SITE_DEFAULTS, k) && (SITE_VALUES[k] ? SITE_VALUES[k].includes(v) : typeof v === 'boolean')))
+    const g = isObj(data.global) ? data.global : {}
+    const global = { ...GLOBAL_DEFAULTS, lastListUpdate: this.global.lastListUpdate }
+    for (const [k, def] of Object.entries(GLOBAL_DEFAULTS)) if (typeof def === 'boolean' && typeof g[k] === 'boolean') global[k] = g[k]
+    if (typeof g.customFilters === 'string') global.customFilters = g.customFilters
+    global.lists = Object.fromEntries(Object.entries(isObj(g.lists) ? g.lists : {}).filter(([, v]) => typeof v === 'boolean'))
+    global.subscriptions = (Array.isArray(g.subscriptions) ? g.subscriptions : [])
+      .map((s) => ({ url: validSubscriptionUrl(s?.url), title: String(s?.title || '').slice(0, 200) })).filter((s) => s.url)
+    this.global = global
+    this.defaults = { ...SITE_DEFAULTS, ...site(data.defaults) }
+    this.sites = Object.fromEntries(Object.entries(isObj(data.sites) ? data.sites : {})
+      .filter(([h]) => /^[a-z0-9.-]+$/i.test(h)).map(([h, o]) => [h, site(o)]).filter(([, o]) => Object.keys(o).length))
+    await this.save()
+    await this.emit({ type: 'all' })
+  }
 }
 
 export const settings = new Settings()

@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "Shields (Brave engine)",
+  "name": "Shields Plus (Brave engine)",
   "short_name": "Shields",
-  "version": "0.3.0",
-  "description": "Brave Shields for any Chromium browser: Brave's adblock-rust engine and filter lists, cosmetic filtering, debouncing, query filtering, HTTPS upgrades, cookie blocking and fingerprinting protection.",
+  "version": "0.4.0",
+  "description": "An unofficial port of Brave Shields with extras: popunder and Twitch ad blocking, and optional tools from other blockers.",
   "minimum_chrome_version": "110",
   "background": {
     "page": "background.html",
@@ -37,7 +37,10 @@
     "unlimitedStorage",
     "contentSettings",
     "browsingData",
-    "alarms"
+    "alarms",
+    "privacy",
+    "contextMenus",
+    "clipboardWrite"
   ],
   "content_scripts": [
     {

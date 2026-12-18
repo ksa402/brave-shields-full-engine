@@ -15,6 +15,10 @@ import { Debouncer } from './debounce.js'
 import { QueryFilter } from './queryfilter.js'
 import { PatternSet, toURL } from './urlpattern.js'
 import { PopupBlocker } from './popups.js'
+import { applyControls } from './controls.js'
+import { handleShared, allowed } from './messages.js'
+import { createMenus, onMenu, startPicker } from './menus.js'
+import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 
 // ---------------------------------------------------------------- state ---
@@ -22,6 +26,7 @@ const tabs = new Map() //            tabId -> { url, host, site, stats, blocked:
 const upgraded = new Map() //        tabId -> { httpUrl, httpsUrl, mode }
 const httpAllowed = new Set() //     hosts that failed HTTPS this session (Standard mode)
 const proceedAllowed = new Set() //  hosts the user chose to visit despite domain blocking
+const nonces = new Map() //          'tabId:frameId' -> CSP nonce for our page scripts
 const redirectSources = new Map() // requestId -> previous URL (for query filter)
 let debouncer = null
 let queryFilter = null
@@ -63,7 +68,7 @@ async function farblingToken (site) {
 
 // ------------------------------------------------------------- data ---
 async function loadData () {
-  const get = async (p) => (await fetch(chrome.runtime.getURL('data/' + p))).text()
+  const get = (p) => engine.dataText(p)
   debouncer = new Debouncer(JSON.parse(await get('debounce.json')), etld1)
   queryFilter = new QueryFilter(JSON.parse(await get('query-filter.json')), sameSite)
   webcompat = JSON.parse(await get('webcompat-exceptions.json')).map((r) => ({
@@ -165,17 +170,28 @@ function onMainFrame (d) {
     if (r.important || (aggressive && r.matched && !r.has_exception)) {
       return { redirectUrl: chrome.runtime.getURL('pages/blocked.html') + '?url=' + encodeURIComponent(url) }
     }
+    // $removeparam from the additional engine applies to pages too, as in Brave
+    if (r.rewritten_url && r.rewritten_url !== url) return { redirectUrl: r.rewritten_url }
   }
 }
 
+const OWN = new RegExp('^' + chrome.runtime.getURL('').slice(0, -1) + '/?$')
 function onBeforeRequest (d) {
   if (!/^(https?|wss?):/.test(d.url)) return
+  if (d.tabId < 0 && OWN.test(d.initiator || '')) return // our own list downloads
   if (d.type === 'main_frame') return onMainFrame(d)
   if (!engine.ready) return
 
   const top = topUrlFor(d)
   const s = settings.forHost(hostOf(top))
-  if (!s.shields || s.adblock === 'off') return
+  if (!s.shields) return
+  if (d.type === 'csp_report' && settings.global.cspReports) return { cancel: true }
+  if ((d.type === 'font' && s.fonts) ||
+      (((d.type === 'script' && s.scripts3p) || (d.type === 'sub_frame' && s.frames3p)) && top && !sameSite(d.url, top))) {
+    record(d.tabId, 'ads', d.url)
+    return { cancel: true }
+  }
+  if (s.adblock === 'off') return
 
   const type = REQUEST_TYPES[d.type] || 'other'
   const source = d.initiator && d.initiator !== 'null' ? d.initiator + '/' : top
@@ -218,13 +234,6 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
 
   if (g.gpc) { headers.push({ name: 'Sec-GPC', value: '1' }); changed = true }
 
-  const crossSite = d.type !== 'main_frame' && !sameSite(d.url, top)
-  if (s.cookies === 'all' || (s.cookies === 'cross-site' && crossSite)) {
-    const before = headers.length
-    headers = headers.filter((h) => h.name.toLowerCase() !== 'cookie')
-    changed ||= headers.length !== before
-  }
-
   if (g.referrers) {
     for (const h of headers) {
       if (h.name.toLowerCase() !== 'referer') continue
@@ -234,7 +243,9 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
     }
   }
 
-  if (g.reduceLanguage && s.fingerprinting !== 'off' && !webcompatExceptions(top).includes('language')) {
+  if (g.forceEnglish) {
+    for (const h of headers) if (h.name.toLowerCase() === 'accept-language') { h.value = 'en-US,en;q=0.9'; changed = true }
+  } else if (g.reduceLanguage && s.fingerprinting !== 'off' && !webcompatExceptions(top).includes('language')) {
     for (const h of headers) {
       if (h.name.toLowerCase() === 'accept-language') { h.value = primaryLanguage(); changed = true }
     }
@@ -242,7 +253,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
   if (changed) return { requestHeaders: headers }
 }, { urls: ['<all_urls>'] }, ['blocking', 'requestHeaders', 'extraHeaders'])
 
-// ---------------------------------------- response headers: Set-Cookie, $csp rules
+// ---------------------------------------- response headers: $csp rules, nonce for our page scripts
 chrome.webRequest.onHeadersReceived.addListener((d) => {
   if (!/^https?:/.test(d.url)) return
   const top = d.type === 'main_frame' ? d.url : topUrlFor(d)
@@ -252,21 +263,32 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
   let headers = d.responseHeaders
   let changed = false
 
-  const crossSite = d.type !== 'main_frame' && !sameSite(d.url, top)
-  if (s.cookies === 'all' || (s.cookies === 'cross-site' && crossSite)) {
-    const before = headers.length
-    headers = headers.filter((h) => h.name.toLowerCase() !== 'set-cookie')
-    changed ||= headers.length !== before
-  }
-
   if ((d.type === 'main_frame' || d.type === 'sub_frame') && s.adblock !== 'off' && engine.ready) {
     const source = d.type === 'main_frame' ? d.url : top
     const csp = engine.shields.csp_directives(d.url, REQUEST_TYPES[d.type], source)
     if (csp) { headers.push({ name: 'Content-Security-Policy', value: csp }); changed = true }
   }
+  // Strict CSPs block inline scripts, including our scriptlets and farbling
+  const frame = `${d.tabId}:${d.frameId}`
+  const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  const patched = addNonce(headers, nonce)
+  if (patched) { headers = patched; changed = true; nonces.set(frame, nonce) } else nonces.delete(frame)
+  // Firefox has no contentSettings API: block scripts through the page's CSP
+  if (!chrome.contentSettings && s.scripts) { headers.push({ name: 'Content-Security-Policy', value: "script-src 'none'" }); changed = true }
   if (changed) return { responseHeaders: headers }
-}, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame', 'script', 'xmlhttprequest', 'image', 'stylesheet', 'font', 'media', 'object', 'ping', 'other'] },
+}, { urls: ['<all_urls>'], types: ['main_frame', 'sub_frame'] },
 ['blocking', 'responseHeaders', 'extraHeaders'])
+
+if (!chrome.contentSettings) {
+  // Firefox: "Block cookies: All" for a single site
+  const strip = (key, name) => (d) => {
+    const top = d.type === 'main_frame' ? d.url : topUrlFor(d)
+    const s = top && settings.forHost(hostOf(top))
+    if (s && s.shields && s.cookies === 'all') return { [key]: d[key].filter((h) => h.name.toLowerCase() !== name) }
+  }
+  chrome.webRequest.onBeforeSendHeaders.addListener(strip('requestHeaders', 'cookie'), { urls: ['<all_urls>'] }, ['blocking', 'requestHeaders'])
+  chrome.webRequest.onHeadersReceived.addListener(strip('responseHeaders', 'set-cookie'), { urls: ['<all_urls>'] }, ['blocking', 'responseHeaders'])
+}
 
 // ---------------------------------------- HTTPS upgrade fallback
 chrome.webRequest.onErrorOccurred.addListener((d) => {
@@ -326,11 +348,13 @@ async function frameConfig (tabId, frameId, frameUrl) {
     shields: true,
     gpc: g.gpc,
     deAmp: g.deAmp,
+    forceEnglish: g.forceEnglish,
+    cspNonce: nonces.get(`${tabId}:${frameId}`),
     twitchAdblock: twitch,
     twitchSdaCss: twitch ? TWITCH_SDA_CSS : '',
     farbling: s.fingerprinting === 'off'
       ? null
-      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !exceptions.includes('language') },
+      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)
   }
 }
@@ -355,34 +379,6 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   }, () => void chrome.runtime.lastError)
 })
 
-// ---------------------------------------- script blocking (contentSettings)
-function patternFor (host) { return `*://${host}/*` }
-async function applyScriptSettings () {
-  await new Promise((r) => chrome.contentSettings.javascript.clear({}, r))
-  if (settings.defaults.scripts) {
-    chrome.contentSettings.javascript.set({ primaryPattern: '<all_urls>', setting: 'block' })
-  }
-  for (const [host, s] of Object.entries(settings.sites)) {
-    const eff = settings.forHost(host)
-    const on = eff.shields && eff.scripts
-    if (on !== settings.defaults.scripts || s.shields === false) {
-      chrome.contentSettings.javascript.set({ primaryPattern: patternFor(host), setting: on ? 'block' : 'allow' })
-    }
-  }
-}
-async function applyCookieSettings () {
-  await new Promise((r) => chrome.contentSettings.cookies.clear({}, r))
-  for (const host of Object.keys(settings.sites)) {
-    const eff = settings.forHost(host)
-    if (eff.shields && eff.cookies === 'all') {
-      chrome.contentSettings.cookies.set({ primaryPattern: patternFor(host), setting: 'block' })
-    }
-  }
-  if (settings.defaults.cookies === 'all') {
-    chrome.contentSettings.cookies.set({ primaryPattern: '<all_urls>', setting: 'block' })
-  }
-}
-
 // ---------------------------------------- forget me when I close this site
 const FORGET_TYPES = { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true, webSQL: true }
 function forgetSite (host, site, exceptTabId) {
@@ -399,6 +395,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const t = tabs.get(tabId)
   tabs.delete(tabId)
   upgraded.delete(tabId)
+  for (const k of nonces.keys()) if (k.startsWith(tabId + ':')) nonces.delete(k)
   if (t && t.site && settings.forHost(t.host).forget) forgetSite(t.host, t.site, tabId)
 })
 
@@ -422,7 +419,10 @@ chrome.browserAction.setBadgeBackgroundColor({ color: '#5f5f5f' })
 
 // ---------------------------------------- messages
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!allowed(msg, sender)) return
   const tabId = sender.tab ? sender.tab.id : msg.tabId
+  const shared = handleShared(msg, sender)
+  if (shared) { shared.then(reply); return true }
   switch (msg.type) {
     case 'frameConfig':
       frameConfig(tabId, sender.frameId, msg.url).then(reply)
@@ -446,32 +446,11 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: settings.forHost(t.host), engine: engine.status })
       return
     }
-    case 'setSite':
-      settings.setSite(msg.host, msg.patch).then(() => reply(settings.forHost(msg.host)))
-      return true
-    case 'getOptions':
-      reply({
-        global: settings.global,
-        defaults: settings.defaults,
-        sites: settings.sites,
-        engine: engine.status,
-        lists: engine.catalog.map((e) => ({ uuid: e.uuid, title: e.title, desc: e.desc, langs: e.langs, hidden: !!e.hidden, enabled: engine.isEnabled(e), firstParty: !!e.first_party_protections }))
-      })
-      return
-    case 'resetAll':
-      settings.resetAll().then(() => reply(true))
-      return true
-    case 'setDefaults':
-      settings.setDefaults(msg.patch).then(() => reply(true))
-      return true
-    case 'setGlobal':
-      settings.setGlobal(msg.patch).then(() => reply(true))
-      return true
-    case 'setList':
-      settings.setGlobal({ lists: { ...settings.global.lists, [msg.uuid]: msg.enabled } }).then(() => reply(true))
+    case 'startPicker':
+      startPicker(msg.tabId, msg.mode).then(() => reply(true), () => reply(false))
       return true
     case 'updateLists':
-      engine.updateLists().then(reply)
+      engine.updateLists().then(async (r) => { await loadData(); reply(r) })
       return true
     case 'proceed':
       proceedAllowed.add(hostOf(msg.url))
@@ -485,18 +464,21 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 })
 
 // ---------------------------------------- startup
-settings.onChange((e) => {
-  if (e.type === 'global' && e.keys.some((k) => k === 'lists' || k === 'customFilters' || k === 'autoRegionalLists')) engine.load()
-  if (e.type === 'site' || e.type === 'defaults') { applyScriptSettings(); applyCookieSettings(); for (const id of tabs.keys()) scheduleBadge(id) }
+settings.onChange(async (e) => {
+  if (e.type === 'global' && e.keys.length === 1 && e.keys[0] === 'lastListUpdate') return
+  if (e.type === 'all' || (e.type === 'global' && e.keys.some((k) => ['lists', 'customFilters', 'autoRegionalLists', 'subscriptions'].includes(k)))) await engine.load()
+  await applyControls(settings)
+  for (const id of tabs.keys()) scheduleBadge(id)
 })
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') engine.onAlarm() })
+chrome.contextMenus.onClicked.addListener(onMenu)
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') engine.onAlarm().then((c) => c && loadData()) })
 
 ;(async () => {
   await settings.load()
   await engine.init()
   await loadData()
-  applyScriptSettings()
-  applyCookieSettings()
+  applyControls(settings)
+  createMenus()
   engine.maybeScheduleUpdate()
   // pick up tabs that were open before the extension started
   chrome.tabs.query({}, (all) => {

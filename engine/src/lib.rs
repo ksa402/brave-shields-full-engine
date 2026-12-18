@@ -53,6 +53,13 @@ impl EngineBuilder {
         };
         self.set.add_filter_list(text, opts);
     }
+
+    /// Compiles this engine alone and returns its serialized form, so the two
+    /// engines can be rebuilt and cached independently (editing a custom filter
+    /// doesn't recompile Brave's default lists).
+    pub fn build(self) -> Vec<u8> {
+        Engine::new_with_filter_set(self.set).serialize()
+    }
 }
 
 impl Default for EngineBuilder {

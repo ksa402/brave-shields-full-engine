@@ -5,7 +5,7 @@
 //
 // Must remain completely self-contained: executed in the page's MAIN world
 // (via chrome.scripting.executeScript in MV3 or serialized via toString() in MV2).
-export function pageProtections ({ farbling, gpc }) {
+export function pageProtections ({ farbling, gpc, forceEnglish }) {
   const win = window
   const define = (obj, prop, getter) => {
     try {
@@ -22,8 +22,12 @@ export function pageProtections ({ farbling, gpc }) {
     } catch (_) {}
   }
 
-  if (gpc && !('globalPrivacyControl' in Navigator.prototype)) {
+  if (gpc && navigator.globalPrivacyControl !== true) {
     Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true, enumerable: true })
+  }
+  if (forceEnglish) {
+    define(Navigator.prototype, 'language', () => 'en-US')
+    define(Navigator.prototype, 'languages', () => Object.freeze(['en-US', 'en']))
   }
   if (!farbling) return
 

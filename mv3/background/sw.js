@@ -17,6 +17,11 @@ import { PatternSet, toURL } from './urlpattern.js'
 import { PopupBlocker } from './popups.js'
 import { DnrManager } from './dnr.js'
 import { pageProtections } from '../shared/farbling.js'
+import { applyControls } from './controls.js'
+import { handleShared, allowed } from './messages.js'
+import { createMenus, onMenu, startPicker } from './menus.js'
+import { SCRIPTLETS } from './scriptlets.js'
+import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 
 // ---------------------------------------------------------------- state ---
@@ -87,7 +92,7 @@ function saveSessionSets () {
 
 // ------------------------------------------------------------- data ---
 async function loadData () {
-  const get = async (p) => (await fetch(chrome.runtime.getURL('data/' + p))).text()
+  const get = (p) => engine.dataText(p)
   debouncer = new Debouncer(JSON.parse(await get('debounce.json')), etld1)
   const queryFilterRules = JSON.parse(await get('query-filter.json'))
   const webcompatRaw = JSON.parse(await get('webcompat-exceptions.json'))
@@ -95,7 +100,7 @@ async function loadData () {
     include: new PatternSet(r.include || []), exclude: new PatternSet(r.exclude || []), exceptions: r.exceptions || []
   }))
   httpsExceptions = new Set((await get('https-upgrade-exceptions-list.txt')).split(/\r?\n/).map((s) => s.trim()).filter(Boolean))
-  await dnr.init({ queryFilterRules, httpsExceptions, webcompatRaw, httpAllowed: () => httpAllowed })
+  dnr.setData({ queryFilterRules, httpsExceptions, webcompatRaw })
 }
 
 function webcompatExceptions (url) {
@@ -113,6 +118,7 @@ function ensureReady () {
       await settings.load()
       await loadSessionSets()
       await engine.init()
+      await dnr.init({ httpAllowed: () => httpAllowed })
       await loadData()
       const all = await chrome.tabs.query({})
       for (const tab of all) {
@@ -180,8 +186,8 @@ if (hasRuleDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener(async (info) => {
     await ensureReady()
     const { ruleId, rulesetId } = info.rule
-    // Static block/redirect rules have IDs < 500000; dynamic custom blocks have IDs < 15000.
-    const isBlock = (rulesetId !== '_dynamic' && ruleId < 500000) || (rulesetId === '_dynamic' && ruleId < 15000)
+    // Block and redirect-to-stub rules have ids below 500000 in every ruleset
+    const isBlock = ruleId < 500000
     if (!isBlock) return
     const tabId = info.request.tabId
     if (tabId >= 0) record(tabId, 'ads', info.request.url)
@@ -266,7 +272,7 @@ chrome.webNavigation.onErrorOccurred.addListener(async (d) => {
   } else {
     httpAllowed.add(hostOf(u.httpUrl))
     saveSessionSets()
-    await dnr.syncAll()
+    await dnr.syncSettings()
     chrome.tabs.update(d.tabId, { url: u.httpUrl }, () => void chrome.runtime.lastError)
   }
 })
@@ -301,7 +307,7 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
   }
 }
 
-async function frameConfig (tabId, frameId, frameUrl, { mainWorldInjected = false } = {}) {
+async function frameConfig (tabId, frameId, frameUrl) {
   const t = tabs.get(tabId)
   const topUrl = (frameId === 0 ? frameUrl : t?.url) || frameUrl
   if (!/^https?:/.test(topUrl)) return null
@@ -315,13 +321,14 @@ async function frameConfig (tabId, frameId, frameUrl, { mainWorldInjected = fals
     shields: true,
     gpc: g.gpc,
     deAmp: g.deAmp,
-    skipMainWorldProtections: mainWorldInjected,
+    forceEnglish: g.forceEnglish,
+    skipMainWorldProtections: true, // see runInPage()
     skipTwitchVaft: true, // MV3 injects twitch/vaft.js directly via registered MAIN-world content script
     twitchAdblock: twitch,
     twitchSdaCss: twitch ? TWITCH_SDA_CSS : '',
     farbling: s.fingerprinting === 'off'
       ? null
-      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !exceptions.includes('language') },
+      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)
   }
 }
@@ -337,59 +344,34 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     scheduleBadge(d.tabId)
   }
 
-  const cfg = await frameConfig(d.tabId, d.frameId, d.url, { mainWorldInjected: true })
+  const cfg = await frameConfig(d.tabId, d.frameId, d.url)
   if (!cfg) return
-
-  // In MV3, inject farbling + GPC natively in the MAIN world (bypasses strict page CSP!)
-  if (cfg.shields && (cfg.farbling || cfg.gpc)) {
-    chrome.scripting.executeScript({
-      target: { tabId: d.tabId, frameIds: [d.frameId] },
-      world: 'MAIN',
-      injectImmediately: true,
-      func: pageProtections,
-      args: [{ farbling: cfg.farbling, gpc: cfg.gpc }]
-    }).catch(() => {})
-  }
-
-  // Push config into content.js early in the ISOLATED world
+  runInPage(d.tabId, d.frameId, d.documentId, cfg)
   chrome.scripting.executeScript({
-    target: { tabId: d.tabId, frameIds: [d.frameId] },
-    world: 'ISOLATED',
+    target: frameTarget(d.tabId, d.frameId, d.documentId),
     injectImmediately: true,
-    func: (c) => {
-      if (self.__shieldsDeliver) self.__shieldsDeliver(c)
-      else self.__shieldsPending = c
-    },
+    func: (c) => { if (self.__shieldsDeliver) self.__shieldsDeliver(c); else self.__shieldsPending = c },
     args: [cfg]
   }).catch(() => {})
 })
 
-// ---------------------------------------- script & cookie contentSettings
-function patternFor (host) { return `*://${host}/*` }
-async function applyScriptSettings () {
-  await new Promise((r) => chrome.contentSettings.javascript.clear({}, r))
-  if (settings.defaults.scripts) {
-    chrome.contentSettings.javascript.set({ primaryPattern: '<all_urls>', setting: 'block' })
+// Farbling, GPC and scriptlets in the page's own world. chrome.scripting isn't
+// subject to the page's CSP. Once per document: the commit event and the content
+// script's own request both end up here.
+const frameTarget = (tabId, frameId, documentId) => documentId ? { tabId, documentIds: [documentId] } : { tabId, frameIds: [frameId] }
+const injected = new Set()
+function runInPage (tabId, frameId, documentId, cfg) {
+  const script = cfg.cosmetic?.injectedScript
+  if (cfg.cosmetic) cfg.cosmetic.injectedScript = '' // not for content.js
+  if (!cfg.shields || tabId < 0) return
+  if (documentId) {
+    if (injected.has(documentId)) return
+    injected.add(documentId)
+    if (injected.size > 2000) injected.delete(injected.values().next().value)
   }
-  for (const [host, s] of Object.entries(settings.sites)) {
-    const eff = settings.forHost(host)
-    const on = eff.shields && eff.scripts
-    if (on !== settings.defaults.scripts || s.shields === false) {
-      chrome.contentSettings.javascript.set({ primaryPattern: patternFor(host), setting: on ? 'block' : 'allow' })
-    }
-  }
-}
-async function applyCookieSettings () {
-  await new Promise((r) => chrome.contentSettings.cookies.clear({}, r))
-  for (const host of Object.keys(settings.sites)) {
-    const eff = settings.forHost(host)
-    if (eff.shields && eff.cookies === 'all') {
-      chrome.contentSettings.cookies.set({ primaryPattern: patternFor(host), setting: 'block' })
-    }
-  }
-  if (settings.defaults.cookies === 'all') {
-    chrome.contentSettings.cookies.set({ primaryPattern: '<all_urls>', setting: 'block' })
-  }
+  const run = (func, args) => chrome.scripting.executeScript({ target: frameTarget(tabId, frameId, documentId), world: 'MAIN', injectImmediately: true, func, args }).catch(() => {})
+  if (cfg.farbling || cfg.gpc || cfg.forceEnglish) run(pageProtections, [{ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish }])
+  for (const [key, calls] of scriptletCalls(script)) run(SCRIPTLETS[key], [calls, cfg.deAmp])
 }
 
 // ---------------------------------------- forget me when I close this site
@@ -414,21 +396,16 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
 
 // ---------------------------------------- messages
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  if (!allowed(msg, sender)) return
   const tabId = sender.tab ? sender.tab.id : msg.tabId
   ;(async () => {
     await ensureReady()
+    const shared = handleShared(msg, sender)
+    if (shared) { reply(await shared); return }
     switch (msg.type) {
       case 'frameConfig': {
-        const cfg = await frameConfig(tabId, sender.frameId, msg.url, { mainWorldInjected: true })
-        if (cfg?.shields && (cfg.farbling || cfg.gpc) && tabId >= 0) {
-          chrome.scripting.executeScript({
-            target: { tabId, frameIds: [sender.frameId] },
-            world: 'MAIN',
-            injectImmediately: true,
-            func: pageProtections,
-            args: [{ farbling: cfg.farbling, gpc: cfg.gpc }]
-          }).catch(() => {})
-        }
+        const cfg = await frameConfig(tabId, sender.frameId, msg.url)
+        if (cfg) runInPage(tabId, sender.frameId, sender.documentId, cfg)
         reply(cfg)
         return
       }
@@ -467,37 +444,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: settings.forHost(t.host), engine: engine.status })
         return
       }
-      case 'setSite':
-        await settings.setSite(msg.host, msg.patch)
-        reply(settings.forHost(msg.host))
-        return
-      case 'getOptions':
-        reply({
-          global: settings.global,
-          defaults: settings.defaults,
-          sites: settings.sites,
-          engine: engine.status,
-          lists: engine.catalog.map((e) => ({ uuid: e.uuid, title: e.title, desc: e.desc, langs: e.langs, hidden: !!e.hidden, enabled: engine.isEnabled(e), firstParty: !!e.first_party_protections }))
-        })
-        return
-      case 'resetAll':
-        await settings.resetAll()
-        reply(true)
-        return
-      case 'setDefaults':
-        await settings.setDefaults(msg.patch)
-        reply(true)
-        return
-      case 'setGlobal':
-        await settings.setGlobal(msg.patch)
-        reply(true)
-        return
-      case 'setList':
-        await settings.setGlobal({ lists: { ...settings.global.lists, [msg.uuid]: msg.enabled } })
-        reply(true)
+      case 'startPicker':
+        reply(await startPicker(msg.tabId, msg.mode).then(() => true, () => false))
         return
       case 'updateLists': {
         const res = await engine.updateLists()
+        await loadData()
         await dnr.syncAll()
         reply(res)
         return
@@ -510,7 +462,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       case 'allowHttp':
         httpAllowed.add(hostOf(msg.url))
         saveSessionSets()
-        await dnr.syncAll()
+        await dnr.syncSettings()
         reply(true)
         return
     }
@@ -520,30 +472,28 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------------------------------------- settings sync & lifecycle
 settings.onChange(async (e) => {
-  if (e.type === 'global' && e.keys.some((k) => k === 'lists' || k === 'customFilters' || k === 'autoRegionalLists')) {
+  if (e.type === 'global' && e.keys.length === 1 && e.keys[0] === 'lastListUpdate') return
+  if (e.type === 'all' || (e.type === 'global' && e.keys.some((k) => ['lists', 'customFilters', 'autoRegionalLists', 'subscriptions'].includes(k)))) {
     await engine.load()
+    await dnr.syncFilters()
   }
-  if (e.type === 'site' || e.type === 'defaults') {
-    applyScriptSettings()
-    applyCookieSettings()
-    for (const id of tabs.keys()) scheduleBadge(id)
-  }
-  await dnr.syncAll()
+  await Promise.all([dnr.syncSettings(), applyControls(settings)])
+  for (const id of tabs.keys()) scheduleBadge(id)
 })
+chrome.contextMenus.onClicked.addListener(onMenu)
 
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === 'update-lists') {
     await ensureReady()
-    await engine.onAlarm()
-    await dnr.syncAll()
+    if (await engine.onAlarm()) { await loadData(); await dnr.syncAll() }
   }
 })
 
 async function onBoot () {
   await ensureReady()
   await dnr.syncAll()
-  applyScriptSettings()
-  applyCookieSettings()
+  await applyControls(settings)
+  createMenus()
   engine.maybeScheduleUpdate()
 }
 

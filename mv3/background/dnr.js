@@ -1,32 +1,162 @@
-// Chrome MV3 Declarative Net Request (DNR) + MAIN-world Twitch script manager.
-// Maps Brave Shields settings, Brave's list catalog, custom filters, privacy
-// headers, query filtering and HTTPS upgrades onto Chrome's static & dynamic DNR.
-import { convertFilterList, isValidDnrDomain } from './abp-to-dnr.js'
+// Chrome MV3 network layer: maps Shields settings and filter lists onto
+// declarativeNetRequest (DNR).
+//
+// Priorities (higher wins):
+//     1..30   Aggressive-only rules: first-party requests from Brave's default lists
+//        50   "Standard mode spares first-party requests" allow rule
+//   101..130  every other list rule
+//   201..230  the user's own custom filters
+//      1000   Trackers & ads blocking = "Allow all" for a site
+//      2000   optional per-site blocking of third-party scripts / frames / fonts
+//      5000   privacy features: GPC, referrer, language, query filter, HTTPS
+//      5100   never upgrade local addresses
+//     10000   Shields down
+//
+// Dynamic rule ids: 1..999999 come from filter lists, 1000000+ from settings.
+import { convertFilterList, removeParamRules, isValidDnrDomain, ALL_RESOURCE_TYPES as ALL_TYPES } from './abp-to-dnr.js'
+import { LIST_PRIORITY } from './priorities.js'
 import { isTwitchHost, shouldBlockTwitchAds } from '../shared/twitch.js'
 
-const ALL_TYPES = [
-  'main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'font',
-  'object', 'xmlhttprequest', 'ping', 'csp_report', 'media', 'websocket', 'other'
-]
+const USER_PRIORITY = 200
+const SETTINGS_ID = 1000000
+const ALLOW_ID = 500000
+const RESERVED_FOR_SETTINGS = 1000
 
-function primaryLanguage () {
-  const l = (navigator.language || 'en-US')
+// Router pages, NAS boxes, dev servers: plain HTTP is normal there
+export const LOCAL_HTTP = '^http://(\\d+\\.\\d+\\.\\d+\\.\\d+|\\[[0-9a-f:.]+\\]|[^/.:]+|[^/:]+\\.(local|localhost|lan|internal|home\\.arpa|onion|test))(:\\d+)?/'
+
+function acceptLanguage (g) {
+  if (g.forceEnglish) return 'en-US,en;q=0.9'
+  const l = navigator.language || 'en-US'
   const base = l.split('-')[0]
   return l === base ? l : `${l},${base};q=0.9`
 }
 
-// Extracts valid DNR domains from Brave URL pattern strings like "*://*.x.com/*"
+// Valid DNR domains from Brave patterns like "*://*.x.com/*"; null = everything
 function domainsFromPatterns (patterns) {
   const out = new Set()
   for (const p of patterns || []) {
-    if (p === '*://*/*' || p === '<all_urls>') return null // matches everything
+    if (p === '*://*/*' || p === '<all_urls>') return null
     const m = /^[^:]+:\/\/(?:\*\.)?([^/:*]+)/.exec(p)
-    if (m) {
-      const d = m[1].toLowerCase()
-      if (isValidDnrDomain(d)) out.add(d)
-    }
+    if (m && isValidDnrDomain(m[1].toLowerCase())) out.add(m[1].toLowerCase())
   }
   return [...out]
+}
+
+const isUnsafe = (r) => r.action.type === 'redirect' || r.action.type === 'modifyHeaders'
+
+// Rules derived from settings. Pure, so it can be unit-tested.
+export function settingsRules ({ settings: s, queryFilterRules = [], httpsExceptions = [], langExceptions = [], httpAllowed = [], ownId = null }) {
+  const g = s.global
+  const d = s.defaults
+  const rules = []
+  let id = SETTINGS_ID
+  const add = (priority, action, condition) => rules.push({ id: id++, priority, action, condition })
+  const hosts = Object.keys(s.sites).filter(isValidDnrDomain).map((h) => [h, s.forHost(h)])
+  const pick = (fn) => hosts.filter(([, e]) => fn(e)).map(([h]) => h)
+  const up = (e) => e.shields
+  const some = (key, list) => list.length ? { [key]: [...new Set(list)] } : {}
+  // Exactly this host as the page, not its subdomains and not embeds of it
+  const allowPage = (host, priority) => {
+    for (const scheme of ['http', 'https']) {
+      add(priority, { type: 'allowAllRequests' }, { regexFilter: `^${scheme}://${host.replace(/\./g, '\\.')}(:\\d+)?/`, resourceTypes: ['main_frame'] })
+    }
+  }
+
+  // --- our own list downloads: names like "cookie-notice" match filters ---
+  if (ownId) add(10000, { type: 'allow' }, { initiatorDomains: [ownId] })
+
+  // --- Shields down / Allow all ---
+  if (!d.shields) add(10000, { type: 'allowAllRequests' }, { resourceTypes: ['main_frame'], ...some('excludedRequestDomains', pick(up)) })
+  for (const h of pick((e) => !up(e))) allowPage(h, 10000)
+  if (d.adblock === 'off') add(1000, { type: 'allow' }, { ...some('excludedInitiatorDomains', pick((e) => up(e) && e.adblock !== 'off')) })
+  else for (const h of pick((e) => up(e) && e.adblock === 'off')) allowPage(h, 1000)
+
+  // --- Standard vs Aggressive, per site ---
+  // The first-party rulesets are on whenever any site is Aggressive; this rule
+  // switches them back off everywhere else.
+  const aggressive = pick((e) => up(e) && e.adblock === 'aggressive')
+  if (d.adblock !== 'aggressive') {
+    if (aggressive.length) add(50, { type: 'allow' }, { domainType: 'firstParty', excludedInitiatorDomains: aggressive })
+  } else {
+    const standard = pick((e) => up(e) && e.adblock === 'standard')
+    if (standard.length) add(50, { type: 'allow' }, { domainType: 'firstParty', initiatorDomains: standard })
+  }
+
+  // --- optional third-party switches ---
+  for (const [key, type, party] of [['scripts3p', 'script', true], ['frames3p', 'sub_frame', true], ['fonts', 'font', false]]) {
+    const cond = { resourceTypes: [type], ...(party ? { domainType: 'thirdParty' } : {}) }
+    if (d[key]) add(2000, { type: 'block' }, { ...cond, ...some('excludedInitiatorDomains', pick((e) => !up(e) || !e[key])) })
+    else {
+      const on = pick((e) => up(e) && e[key])
+      if (on.length) add(2000, { type: 'block' }, { ...cond, initiatorDomains: on })
+    }
+  }
+  if (g.cspReports) add(2000, { type: 'block' }, { resourceTypes: ['csp_report'] })
+
+  // --- privacy headers ---
+  if (g.gpc) add(5000, { type: 'modifyHeaders', requestHeaders: [{ header: 'Sec-GPC', operation: 'set', value: '1' }] }, { resourceTypes: ALL_TYPES })
+  if (g.referrers) {
+    // Chrome's default already caps cross-site referrers; only sites asking for
+    // MORE need correcting. Stricter policies (no-referrer) are left alone.
+    add(5000, { type: 'modifyHeaders', responseHeaders: [{ header: 'Referrer-Policy', operation: 'set', value: 'strict-origin-when-cross-origin' }] }, {
+      resourceTypes: ['main_frame', 'sub_frame'],
+      responseHeaders: [{ header: 'referrer-policy', values: ['*unsafe-url*', '*no-referrer-when-downgrade*'] }]
+    })
+  }
+  const language = { type: 'modifyHeaders', requestHeaders: [{ header: 'Accept-Language', operation: 'set', value: acceptLanguage(g) }] }
+  if (g.forceEnglish) add(5000, language, { resourceTypes: ALL_TYPES })
+  else if (g.reduceLanguage) {
+    const fpOff = pick((e) => e.fingerprinting === 'off')
+    if (d.fingerprinting !== 'off') {
+      const skip = [...fpOff, ...langExceptions]
+      add(5000, language, { resourceTypes: ['main_frame'], ...some('excludedRequestDomains', skip) })
+      add(5000, language, { resourceTypes: ALL_TYPES.filter((t) => t !== 'main_frame'), ...some('excludedInitiatorDomains', skip) })
+    } else {
+      const on = pick((e) => up(e) && e.fingerprinting !== 'off').filter((h) => !langExceptions.includes(h))
+      if (on.length) {
+        add(5000, language, { resourceTypes: ['main_frame'], requestDomains: on })
+        add(5000, language, { resourceTypes: ALL_TYPES.filter((t) => t !== 'main_frame'), initiatorDomains: on })
+      }
+    }
+  }
+
+  // --- tracking parameters (query-filter.json) ---
+  if (g.queryFilter) {
+    for (const q of queryFilterRules) {
+      if (!q.params?.length) continue
+      const inc = domainsFromPatterns(q.include)
+      if (inc && !inc.length) continue
+      const exc = ['urldefense.com', ...(domainsFromPatterns(q.exclude) || [])]
+      const cond = { resourceTypes: ['main_frame'], requestMethods: ['get'], domainType: 'thirdParty', ...(inc ? { requestDomains: inc } : {}), excludedRequestDomains: exc }
+      for (const r of removeParamRules(q.params, cond, 5000)) add(r.priority, r.action, r.condition)
+    }
+  }
+
+  // --- HTTPS upgrades ---
+  const plain = [...httpsExceptions, ...httpAllowed].filter(isValidDnrDomain)
+  const upgrade = { urlFilter: '|http://', resourceTypes: ['main_frame'] }
+  if (d.https !== 'off') add(5000, { type: 'upgradeScheme' }, { ...upgrade, ...some('excludedRequestDomains', [...plain, ...pick((e) => e.https === 'off')]) })
+  else {
+    const on = pick((e) => up(e) && e.https !== 'off').filter((h) => !plain.includes(h))
+    if (on.length) add(5000, { type: 'upgradeScheme' }, { ...upgrade, requestDomains: on })
+  }
+  add(5100, { type: 'allow' }, { regexFilter: LOCAL_HTTP, resourceTypes: ['main_frame'] })
+  return rules
+}
+
+// Keeps rules within Chrome's dynamic limits, in the order given
+export function withinLimits (rules, { total, unsafe, regex }) {
+  const kept = []
+  let u = 0
+  let x = 0
+  for (const r of rules) {
+    if (kept.length >= total) break
+    if (isUnsafe(r)) { if (u >= unsafe) continue; u++ }
+    if (r.condition.regexFilter) { if (x >= regex) continue; x++ }
+    kept.push(r)
+  }
+  return { kept, dropped: rules.length - kept.length }
 }
 
 export class DnrManager {
@@ -35,349 +165,136 @@ export class DnrManager {
     this.engine = engine
     this.manifest = { lists: {} }
     this.redirectMap = {}
-    this.queryFilterRules = []
-    this.httpsExceptions = []
-    this.langExceptions = []
+    this.data = {}
     this.httpAllowed = () => []
-    this._queue = Promise.resolve()
+    this.queue = Promise.resolve()
   }
 
-  async init ({ queryFilterRules, httpsExceptions, webcompatRaw, httpAllowed }) {
-    this.queryFilterRules = queryFilterRules || []
-    this.httpsExceptions = [...(httpsExceptions || [])].filter(isValidDnrDomain)
-    this.httpAllowed = httpAllowed || (() => [])
-
-    const langExc = new Set()
-    for (const r of webcompatRaw || []) {
-      if ((r.exceptions || []).includes('language')) {
-        const ds = domainsFromPatterns(r.include)
-        if (ds) for (const d of ds) langExc.add(d)
-      }
-    }
-    this.langExceptions = [...langExc]
-
-    try {
-      const m = await fetch(chrome.runtime.getURL('rulesets/manifest.json'))
-      if (m.ok) this.manifest = await m.json()
-    } catch (e) { console.warn('DNR ruleset manifest missing', e) }
-
-    try {
-      const r = await fetch(chrome.runtime.getURL('redirects/map.json'))
-      if (r.ok) this.redirectMap = await r.json()
-    } catch (e) { console.warn('DNR redirect map missing', e) }
+  async init ({ httpAllowed }) {
+    this.httpAllowed = httpAllowed
+    const json = async (p) => (await fetch(chrome.runtime.getURL(p))).json()
+    this.manifest = await json('rulesets/manifest.json')
+    this.redirectMap = await json('redirects/map.json')
   }
 
-  syncAll () {
-    this._queue = this._queue.then(() => this._syncAll()).catch((e) => console.error('DNR sync failed:', e))
-    return this._queue
+  setData ({ queryFilterRules, httpsExceptions, webcompatRaw }) {
+    const lang = webcompatRaw.filter((r) => (r.exceptions || []).includes('language')).flatMap((r) => domainsFromPatterns(r.include) || [])
+    this.data = { queryFilterRules, httpsExceptions: [...httpsExceptions], langExceptions: lang }
   }
 
-  async _syncAll () {
-    await this._syncRulesets()
-    await this._syncDynamicRules()
-    await this._syncTwitchScript()
+  run (fn) {
+    const p = this.queue.then(fn)
+    this.queue = p.catch((e) => console.error('DNR sync failed:', e))
+    return this.queue
   }
 
-  async _syncRulesets () {
-    const enabled = new Set(await chrome.declarativeNetRequest.getEnabledRulesets())
+  // Settings changed
+  syncSettings () { return this.run(async () => { await this.rulesets(); await this.settingsRules(); await this.twitch() }) }
+  // Lists or custom filters changed
+  syncFilters () { return this.run(async () => { await this.rulesets(); await this.filterRules() }) }
+  syncAll () { return Promise.all([this.syncSettings(), this.syncFilters()]) }
+
+  async rulesets () {
+    const s = this.settings
+    const effective = [s.defaults, ...Object.keys(s.sites).map((h) => s.forHost(h))]
+    const blocking = effective.some((e) => e.shields && e.adblock !== 'off')
+    const aggressive = effective.some((e) => e.shields && e.adblock === 'aggressive')
     const want = new Set()
-    const adblockMode = this.settings.defaults.adblock
-
-    if (adblockMode !== 'off') {
-      const aggressive = adblockMode === 'aggressive'
+    if (blocking) {
       for (const entry of this.engine.catalog) {
         const rs = this.manifest.lists[entry.uuid]
-        if (!rs) continue
-        if (!this.engine.isEnabled(entry)) continue
-        if (rs.std) want.add(rs.std)
+        if (!rs || !this.engine.isEnabled(entry)) continue
+        want.add(rs.std)
         if (aggressive && rs.agg1p) want.add(rs.agg1p)
       }
     }
-
-    const enableRulesetIds = [...want].filter((id) => !enabled.has(id))
-    const disableRulesetIds = [...enabled].filter((id) => !want.has(id))
+    const have = new Set(await chrome.declarativeNetRequest.getEnabledRulesets())
+    const enableRulesetIds = [...want].filter((x) => !have.has(x))
+    const disableRulesetIds = [...have].filter((x) => !want.has(x))
     if (enableRulesetIds.length || disableRulesetIds.length) {
       await chrome.declarativeNetRequest.updateEnabledRulesets({ enableRulesetIds, disableRulesetIds })
     }
   }
 
-  async _syncDynamicRules () {
-    const s = this.settings
-    const g = s.global
-    const d = s.defaults
-    const rules = []
-
-    const shieldsOffHosts = []
-    const adblockOffHosts = []
-    const httpsOffHosts = []
-    const httpsOnHosts = []
-    const fpOffHosts = []
-    const cookiesAllHosts = []
-    const cookiesCrossHosts = []
-    const cookiesOffHosts = []
-
-    for (const host of Object.keys(s.sites)) {
-      if (!isValidDnrDomain(host)) continue
-      const eff = s.forHost(host)
-      if (!eff.shields) { shieldsOffHosts.push(host); continue }
-      if (eff.adblock === 'off') adblockOffHosts.push(host)
-      if (eff.https === 'off') httpsOffHosts.push(host)
-      else if (d.https === 'off') httpsOnHosts.push(host)
-      if (eff.fingerprinting === 'off') fpOffHosts.push(host)
-      if (eff.cookies === 'all' && d.cookies !== 'all') cookiesAllHosts.push(host)
-      else if (eff.cookies === 'cross-site' && d.cookies !== 'cross-site') cookiesCrossHosts.push(host)
-      else if (eff.cookies === 'off' && d.cookies !== 'off') cookiesOffHosts.push(host)
-    }
-
-    // --- 1..19999: Custom filters + extra non-bundled enabled lists ---
-    if (d.adblock !== 'off') {
-      let extraText = ''
-      if (g.customFilters && g.customFilters.trim()) extraText += g.customFilters + '\n'
-      for (const entry of this.engine.enabledLists()) {
-        if (this.manifest.lists[entry.uuid]) continue // already covered by static ruleset
-        try { extraText += (await this.engine.listText(entry)) + '\n' } catch {}
-      }
-      if (extraText.trim()) {
-        const { rules: customRules } = convertFilterList(extraText, {
-          startId: 1,
-          allowStartId: 15000,
-          maxRules: 14000,
-          mode: 'all',
-          redirectMap: this.redirectMap
-        })
-        let blockCount = 0
-        let allowCount = 0
-        for (const r of customRules) {
-          if (r.id < 15000) {
-            if (blockCount++ < 14999) rules.push(r)
-          } else if (r.id < 20000) {
-            if (allowCount++ < 4999) rules.push(r)
-          }
-        }
-      }
-    }
-
-    // --- 20000..20999: Query parameter filtering (Brave's query-filter.json) ---
-    let qid = 20000
-    if (g.queryFilter) {
-      for (const q of this.queryFilterRules) {
-        if (!q.params || !q.params.length) continue
-        const inc = domainsFromPatterns(q.include)
-        const exc = domainsFromPatterns(q.exclude) || []
-        const cond = {
-          resourceTypes: ['main_frame'],
-          domainType: 'thirdParty'
-        }
-        if (inc && inc.length) cond.requestDomains = inc
-        const exclReq = [...new Set([...exc, ...shieldsOffHosts])]
-        if (exclReq.length) cond.excludedRequestDomains = exclReq
-        rules.push({
-          id: qid++,
-          priority: 50000,
-          action: { type: 'redirect', redirect: { transform: { queryTransform: { removeParams: q.params } } } },
-          condition: cond
-        })
-      }
-    }
-
-    // --- 21000..21999: Privacy headers (GPC, Referrers, Accept-Language, Cookies) ---
-    let pid = 21000
-    if (g.gpc) {
-      const cond = { resourceTypes: ALL_TYPES }
-      if (shieldsOffHosts.length) cond.excludedInitiatorDomains = shieldsOffHosts
-      rules.push({
-        id: pid++,
-        priority: 50000,
-        action: { type: 'modifyHeaders', requestHeaders: [{ header: 'Sec-GPC', operation: 'set', value: '1' }] },
-        condition: cond
-      })
-    }
-
-    if (g.referrers) {
-      const cond = { resourceTypes: ['main_frame', 'sub_frame'] }
-      if (shieldsOffHosts.length) cond.excludedRequestDomains = shieldsOffHosts
-      rules.push({
-        id: pid++,
-        priority: 50000,
-        action: {
-          type: 'modifyHeaders',
-          responseHeaders: [{ header: 'Referrer-Policy', operation: 'set', value: 'strict-origin-when-cross-origin' }]
-        },
-        condition: cond
-      })
-    }
-
-    if (g.reduceLanguage && d.fingerprinting !== 'off') {
-      const excluded = [...new Set([...shieldsOffHosts, ...fpOffHosts, ...this.langExceptions])]
-      const cond = { resourceTypes: ALL_TYPES }
-      if (excluded.length) cond.excludedInitiatorDomains = excluded
-      rules.push({
-        id: pid++,
-        priority: 50000,
-        action: {
-          type: 'modifyHeaders',
-          requestHeaders: [{ header: 'Accept-Language', operation: 'set', value: primaryLanguage() }]
-        },
-        condition: cond
-      })
-    }
-
-    // Cookie header stripping
-    const cookieAction = {
-      type: 'modifyHeaders',
-      requestHeaders: [{ header: 'Cookie', operation: 'remove' }],
-      responseHeaders: [{ header: 'Set-Cookie', operation: 'remove' }]
-    }
-    const subTypes = ALL_TYPES.filter((t) => t !== 'main_frame')
-    if (d.cookies === 'all') {
-      const excluded = [...new Set([...shieldsOffHosts, ...cookiesOffHosts, ...cookiesCrossHosts])]
-      const cond = { resourceTypes: ALL_TYPES }
-      if (excluded.length) cond.excludedInitiatorDomains = excluded
-      rules.push({ id: pid++, priority: 50000, action: cookieAction, condition: cond })
-      if (cookiesCrossHosts.length) {
-        rules.push({
-          id: pid++,
-          priority: 50000,
-          action: cookieAction,
-          condition: { resourceTypes: subTypes, domainType: 'thirdParty', initiatorDomains: cookiesCrossHosts }
-        })
-      }
-    } else if (d.cookies === 'cross-site') {
-      const excluded = [...new Set([...shieldsOffHosts, ...cookiesOffHosts])]
-      const cond = { resourceTypes: subTypes, domainType: 'thirdParty' }
-      if (excluded.length) cond.excludedInitiatorDomains = excluded
-      rules.push({ id: pid++, priority: 50000, action: cookieAction, condition: cond })
-      if (cookiesAllHosts.length) {
-        rules.push({
-          id: pid++,
-          priority: 50000,
-          action: cookieAction,
-          condition: { resourceTypes: ALL_TYPES, initiatorDomains: cookiesAllHosts }
-        })
-      }
-    } else {
-      if (cookiesAllHosts.length) {
-        rules.push({
-          id: pid++,
-          priority: 50000,
-          action: cookieAction,
-          condition: { resourceTypes: ALL_TYPES, initiatorDomains: cookiesAllHosts }
-        })
-      }
-      if (cookiesCrossHosts.length) {
-        rules.push({
-          id: pid++,
-          priority: 50000,
-          action: cookieAction,
-          condition: { resourceTypes: subTypes, domainType: 'thirdParty', initiatorDomains: cookiesCrossHosts }
-        })
-      }
-    }
-
-    // --- 22000..22999: HTTPS upgrades ---
-    let hid = 22000
-    const allowedHttp = [...this.httpAllowed()].filter(isValidDnrDomain)
-    const httpsExcluded = [...new Set(['localhost', '127.0.0.1', ...this.httpsExceptions, ...allowedHttp, ...shieldsOffHosts, ...httpsOffHosts])]
-    if (d.https !== 'off') {
-      rules.push({
-        id: hid++,
-        priority: 50000,
-        action: { type: 'upgradeScheme' },
-        condition: {
-          urlFilter: '|http://',
-          resourceTypes: ['main_frame'],
-          excludedRequestDomains: httpsExcluded
-        }
-      })
-    } else if (httpsOnHosts.length) {
-      const inc = httpsOnHosts.filter((h) => !httpsExcluded.includes(h))
-      if (inc.length) {
-        rules.push({
-          id: hid++,
-          priority: 50000,
-          action: { type: 'upgradeScheme' },
-          condition: {
-            urlFilter: '|http://',
-            resourceTypes: ['main_frame'],
-            requestDomains: inc
-          }
-        })
-      }
-    }
-
-    // --- 23000..24999: Per-site Shields OFF & Adblock OFF overrides ---
-    let oid = 23000
-    if (shieldsOffHosts.length) {
-      rules.push({
-        id: oid++,
-        priority: 100000,
-        action: { type: 'allowAllRequests' },
-        condition: { requestDomains: shieldsOffHosts, resourceTypes: ['main_frame', 'sub_frame'] }
-      })
-      rules.push({
-        id: oid++,
-        priority: 100000,
-        action: { type: 'allow' },
-        condition: { initiatorDomains: shieldsOffHosts, resourceTypes: ALL_TYPES }
-      })
-    }
-    if (adblockOffHosts.length) {
-      rules.push({
-        id: oid++,
-        priority: 90000,
-        action: { type: 'allowAllRequests' },
-        condition: { requestDomains: adblockOffHosts, resourceTypes: ['main_frame', 'sub_frame'] }
-      })
-      rules.push({
-        id: oid++,
-        priority: 90000,
-        action: { type: 'allow' },
-        condition: { initiatorDomains: adblockOffHosts, resourceTypes: ALL_TYPES }
-      })
-    }
-
-    const existing = await chrome.declarativeNetRequest.getDynamicRules()
-    await chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: existing.map((r) => r.id),
-      addRules: rules
-    })
+  async replace (inRange, rules) {
+    const old = (await chrome.declarativeNetRequest.getDynamicRules()).map((r) => r.id).filter(inRange)
+    await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old })
+    return this.addSafely(rules)
   }
 
-  async _syncTwitchScript () {
-    if (!chrome.scripting?.registerContentScripts) return
-    const id = 'twitch-vaft'
-    const baseEnabled = shouldBlockTwitchAds('www.twitch.tv', this.settings.forHost('www.twitch.tv'), this.settings.global)
-    const excludeMatches = []
-    for (const host of Object.keys(this.settings.sites)) {
-      if (!isTwitchHost(host)) continue
-      if (!shouldBlockTwitchAds(host, this.settings.forHost(host), this.settings.global)) {
-        excludeMatches.push(`*://${host}/*`)
+  // One invalid rule makes Chrome reject the whole batch: split until found
+  async addSafely (rules) {
+    if (!rules.length) return 0
+    try {
+      await chrome.declarativeNetRequest.updateDynamicRules({ addRules: rules })
+      return 0
+    } catch (e) {
+      if (rules.length === 1) { console.warn('rule rejected:', e.message, rules[0]); return 1 }
+      const mid = rules.length >> 1
+      return await this.addSafely(rules.slice(0, mid)) + await this.addSafely(rules.slice(mid))
+    }
+  }
+
+  async settingsRules () {
+    const rules = settingsRules({ settings: this.settings, ...this.data, httpAllowed: [...this.httpAllowed()], ownId: chrome.runtime.id })
+    // in one call, so there is no moment without e.g. a "Shields down" rule
+    const old = (await chrome.declarativeNetRequest.getDynamicRules()).map((r) => r.id).filter((i) => i >= SETTINGS_ID)
+    try {
+      await chrome.declarativeNetRequest.updateDynamicRules({ removeRuleIds: old, addRules: rules })
+    } catch (e) {
+      console.error('settings rules rejected, adding one by one', e)
+      await this.replace((i) => i >= SETTINGS_ID, rules)
+    }
+  }
+
+  // Custom filters, lists that aren't in the package, and what has been added
+  // to packaged lists since the package was built.
+  async filterRules () {
+    const DNR = chrome.declarativeNetRequest
+    const opts = { redirectMap: this.redirectMap, allowStartId: null }
+    const all = convertFilterList(this.settings.global.customFilters, { ...opts, priorityOffset: USER_PRIORITY }).rules
+    for (const entry of this.engine.enabledLists()) {
+      const packaged = this.manifest.lists[entry.uuid]
+      let info
+      try { info = await this.engine.listInfo(entry) } catch { continue }
+      if (!packaged) {
+        all.push(...convertFilterList(info.text, { ...opts, priorityOffset: LIST_PRIORITY }).rules)
+      } else if (info.updated) {
+        const known = new Set((await this.engine.bundledText(entry)).split(/\r?\n/))
+        const added = info.text.split(/\r?\n/).filter((l) => !known.has(l)).join('\n')
+        if (entry.first_party_protections) {
+          all.push(...convertFilterList(added, { ...opts, mode: 'standard-default', priorityOffset: LIST_PRIORITY }).rules)
+          all.push(...convertFilterList(added, { ...opts, mode: 'aggressive-1p' }).rules)
+        } else all.push(...convertFilterList(added, { ...opts, priorityOffset: LIST_PRIORITY }).rules)
       }
     }
+    const { kept, dropped } = withinLimits(all, {
+      total: (DNR.MAX_NUMBER_OF_DYNAMIC_RULES || 30000) - RESERVED_FOR_SETTINGS,
+      unsafe: (DNR.MAX_NUMBER_OF_UNSAFE_DYNAMIC_RULES || 5000) - RESERVED_FOR_SETTINGS,
+      regex: (DNR.MAX_NUMBER_OF_REGEX_RULES || 1000) - 500
+    })
+    let block = 1
+    let other = ALLOW_ID
+    const rules = kept.map((r) => ({ ...r, id: r.action.type === 'block' || r.action.redirect?.extensionPath ? block++ : other++ }))
+    const rejected = await this.replace((i) => i < SETTINGS_ID, rules)
+    this.engine.status = { ...this.engine.status, dynamicRules: rules.length - rejected, droppedRules: dropped + rejected }
+  }
 
-    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [id] }).catch(() => [])
-    if (!baseEnabled) {
-      if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => {})
-      return
-    }
-
-    const def = {
+  async twitch () {
+    const id = 'twitch-vaft'
+    const on = (host) => shouldBlockTwitchAds(host, this.settings.forHost(host), this.settings.global)
+    const off = Object.keys(this.settings.sites).filter((h) => isTwitchHost(h) && !on(h))
+    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [id] })
+    if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [id] })
+    if (!on('www.twitch.tv')) return
+    await chrome.scripting.registerContentScripts([{
       id,
-      matches: ['*://*.twitch.tv/*', '*://twitch.tv/*'],
-      excludeMatches: excludeMatches.length ? excludeMatches : undefined,
+      matches: ['*://*.twitch.tv/*'],
+      ...(off.length ? { excludeMatches: off.map((h) => `*://${h}/*`) } : {}),
       js: ['twitch/vaft.js'],
       world: 'MAIN',
       runAt: 'document_start',
-      allFrames: true,
-      persistAcrossSessions: true
-    }
-    if (existing.length) {
-      await chrome.scripting.updateContentScripts([def]).catch(async () => {
-        await chrome.scripting.unregisterContentScripts({ ids: [id] }).catch(() => {})
-        await chrome.scripting.registerContentScripts([def])
-      })
-    } else {
-      await chrome.scripting.registerContentScripts([def])
-    }
+      allFrames: true
+    }])
   }
 }

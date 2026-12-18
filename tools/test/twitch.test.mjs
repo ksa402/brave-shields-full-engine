@@ -8,7 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const ext = path.join(root, 'extension')
-const mv3 = path.join(root, 'dist', 'mv3')
+const mv3 = path.join(root, 'dist', 'plus-chromium-mv3')
 const { isTwitchHost, shouldBlockTwitchAds, TWITCH_SDA_CSS } = await import(
   pathToFileURL(path.join(ext, 'shared/twitch.js')).href
 )

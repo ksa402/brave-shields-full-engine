@@ -13,6 +13,7 @@
   <section class="card">
     <h2 data-i18n="engine"></h2>
     <p id="engineStatus"></p>
+    <p id="engineWarn" class="warn" hidden></p>
     <p class="muted"><span data-i18n="lastUpdate"></span>: <span id="lastUpdate"></span></p>
     <button class="btn primary" id="updateNow" data-i18n="updateNow"></button>
     <span id="updateResult" class="muted"></span>
@@ -34,7 +35,7 @@
       </select></div>
     <div class="row"><span data-i18n="scripts"></span><label class="switch"><input type="checkbox" data-default="scripts"><span></span></label></div>
     <div class="row"><span data-i18n="fingerprinting"></span><label class="switch"><input type="checkbox" data-default="fingerprinting"><span></span></label></div>
-    <div class="row"><span data-i18n="popups"></span><label class="switch"><input type="checkbox" data-default="popups"><span></span></label></div>
+    <div class="row" data-plus><span data-i18n="popups"></span><label class="switch"><input type="checkbox" data-default="popups"><span></span></label></div>
     <div class="row"><span data-i18n="cookies"></span>
       <select data-default="cookies">
         <option value="all" data-i18n="cookiesAll"></option>
@@ -52,14 +53,33 @@
     <div class="row"><span data-i18n="deAmp"></span><label class="switch"><input type="checkbox" data-global="deAmp"><span></span></label></div>
     <div class="row"><span data-i18n="referrers"></span><label class="switch"><input type="checkbox" data-global="referrers"><span></span></label></div>
     <div class="row"><span data-i18n="reduceLanguage"></span><label class="switch"><input type="checkbox" data-global="reduceLanguage"><span></span></label></div>
+    <div class="row"><span data-i18n="noPings"></span><label class="switch"><input type="checkbox" data-global="noPings"><span></span></label></div>
     <div class="row"><span data-i18n="autoRegionalLists"></span><label class="switch"><input type="checkbox" data-global="autoRegionalLists"><span></span></label></div>
-    <div class="row"><span data-i18n="twitchAdblock"></span><label class="switch"><input type="checkbox" data-global="twitchAdblock"><span></span></label></div>
+    <div class="row" data-plus><span data-i18n="twitchAdblock"></span><label class="switch"><input type="checkbox" data-global="twitchAdblock"><span></span></label></div>
+  </section>
+
+  <section class="card" data-plus>
+    <h2 data-i18n="extraTitle"></h2>
+    <p class="muted" data-i18n="extraHint"></p>
+    <div class="row"><span data-i18n="webrtc"></span><label class="switch"><input type="checkbox" data-global="webrtc"><span></span></label></div>
+    <div class="row"><span data-i18n="noPrefetch"></span><label class="switch"><input type="checkbox" data-global="noPrefetch"><span></span></label></div>
+    <div class="row" data-chromium><span data-i18n="noNotifications"></span><label class="switch"><input type="checkbox" data-global="noNotifications"><span></span></label></div>
+    <div class="row"><span data-i18n="cspReports"></span><label class="switch"><input type="checkbox" data-global="cspReports"><span></span></label></div>
+    <div class="row"><span data-i18n="forceEnglish"></span><label class="switch"><input type="checkbox" data-global="forceEnglish"><span></span></label></div>
+    <div class="row"><span data-i18n="fonts"></span><label class="switch"><input type="checkbox" data-default="fonts"><span></span></label></div>
+    <div class="row"><span data-i18n="frames3p"></span><label class="switch"><input type="checkbox" data-default="frames3p"><span></span></label></div>
+    <div class="row"><span data-i18n="scripts3p"></span><label class="switch"><input type="checkbox" data-default="scripts3p"><span></span></label></div>
   </section>
 
   <section class="card">
     <h2 data-i18n="listsTitle"></h2>
     <input type="search" id="listSearch" data-i18n-placeholder="search">
     <div id="lists"></div>
+    <form id="addListForm">
+      <input type="url" id="addListUrl" dir="ltr" data-i18n-placeholder="addListPlaceholder" required>
+      <button class="btn" data-i18n="addList"></button>
+    </form>
+    <span id="addListResult" class="muted" role="status"></span>
   </section>
 
   <section class="card">
@@ -75,7 +95,16 @@
     <div id="sites"></div>
   </section>
 
-  <section class="card">
+  <section class="card" data-plus>
+    <h2 data-i18n="backupTitle"></h2>
+    <p class="muted" data-i18n="backupHint"></p>
+    <button class="btn" id="exportBtn" data-i18n="exportBtn"></button>
+    <button class="btn" id="importBtn" data-i18n="importBtn"></button>
+    <input type="file" id="importFile" accept=".json,application/json" hidden>
+    <span id="backupResult" class="muted" role="status"></span>
+  </section>
+
+  <section class="card" data-plus>
     <h2 data-i18n="resetTitle"></h2>
     <p class="muted" data-i18n="resetHint"></p>
     <button class="btn danger" id="resetAll" data-i18n="resetAll"></button>

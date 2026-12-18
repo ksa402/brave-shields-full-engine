@@ -1,16 +1,16 @@
-// Builds the extension (both MV2 in extension/ and Chrome MV3 in dist/mv3/):
-//   1. engine/ (Rust, brave/adblock-rust)   -> extension/engine/*.wasm + JS glue
-//   2. vendor/brave-core/content_cosmetic.ts + shared/farbling.js
-//                                           -> extension/content/cosmetic_bundle.js
-//   3. vendor/twitch-ad-solutions/vaft-ublock-origin.js (MIT)
-//                                           -> extension/twitch/vaft.js & vaft_mv2.js
-//   4. Chrome MV3 build (dist/mv3/)         -> DNR rulesets, redirect resources,
-//                                              MV3 service worker & manifest.json
+// Builds every package into dist/:
 //
-//   node tools/build.mjs            build everything (MV2 + MV3)
-//   node tools/build.mjs --no-wasm  skip Rust/WASM compilation
-//   node tools/build.mjs --mv2-only skip MV3 packaging
-//   node tools/build.mjs --mv3-only skip WASM if already built, build MV3
+//   <edition>-chromium-mv3   Chrome, Edge, Opera, Vivaldi, ... (declarativeNetRequest)
+//   <edition>-chromium-mv2   Chromium browsers that still run Manifest V2 (full engine)
+//   <edition>-firefox        Firefox and browsers based on it (full engine)
+//
+// where <edition> is "brave" (only what Brave Shields does) or "plus" (extras).
+// Steps: Rust engine -> WASM, Brave's cosmetic script -> bundle, Twitch script,
+// lists -> DNR rulesets, scriptlets -> functions (MV3), then the packages.
+//
+//   node tools/build.mjs            everything
+//   node tools/build.mjs --no-wasm  reuse the WASM that is already built
+//   node tools/build.mjs --mv2-only skip the MV3 packages
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -18,12 +18,13 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as esbuild from 'esbuild'
 import { convertFilterList } from '../extension/background/abp-to-dnr.js'
+import { LIST_PRIORITY } from '../mv3/background/priorities.js'
 import { pageProtections } from '../extension/shared/farbling.js'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const ext = path.join(root, 'extension')
 const mv3Src = path.join(root, 'mv3')
-const mv3Out = path.join(root, 'dist', 'mv3')
+const mv3Out = path.join(root, 'dist', 'plus-chromium-mv3')
 const run = (cmd, args, opts = {}) => execFileSync(cmd, args, { stdio: 'inherit', ...opts })
 
 const noWasm = process.argv.includes('--no-wasm')
@@ -77,9 +78,44 @@ fs.writeFileSync(path.join(twitchDir, 'vaft.js'), vaftHeader + vaftBody)
 fs.writeFileSync(path.join(twitchDir, 'vaft_mv2.js'),
   vaftHeader + 'self.__shieldsTwitchVaft = ' + JSON.stringify(vaftBody) + ';\n')
 
+// Each scriptlet becomes one self-contained function taking a list of calls.
+function buildScriptlets (resources) {
+  const byName = new Map()
+  for (const r of resources) {
+    const src = r.kind?.mime === 'application/javascript' ? Buffer.from(r.content, 'base64').toString('utf8') : null
+    if (src !== null) for (const n of [r.name, ...(r.aliases || [])]) byName.set(n, { ...r, src })
+  }
+  const fnName = (src) => /^\s*(?:async\s+)?function\s+([\w$]+)\s*\(/.exec(src)?.[1]
+  const out = []
+  const plain = []
+  for (const r of resources) {
+    const self = byName.get(r.name)
+    if (!self || r.name.endsWith('.fn')) continue
+    const deps = new Map()
+    const add = (n) => { const d = byName.get(n); if (!d || deps.has(d.name)) return; deps.set(d.name, d.src); (d.dependencies || []).forEach(add) }
+    ;(r.dependencies || []).forEach(add)
+    const depSrc = [...deps.values()].join('\n')
+    const globals = `const scriptletGlobals = (() => { const m = ["has","get","set"]; return new Proxy(new Map(), { get: (t, p) => m.includes(p) ? Map.prototype[p].bind(t) : t.get(p), set: (t, p, v) => { if (!m.includes(p)) t.set(p, v); return true } }) })();`
+    const name = fnName(self.src)
+    let code
+    if (name) code = `${JSON.stringify(name)}: function (calls, deAmpEnabled) {\n${globals}\n${depSrc}\n${self.src}\nfor (const a of calls) { try { ${name}(...a) } catch (e) {} }\n}`
+    else if (!/\{\{\d\}\}/.test(self.src)) {
+      code = `${JSON.stringify('raw:' + r.name)}: function (calls, deAmpEnabled) {\n${globals}\n${depSrc}\ntry {\n${self.src}\n} catch (e) {}\n}`
+    } else continue
+    try { new Function('return {' + code + '}') } catch { continue } // eslint-disable-line no-new-func
+    out.push(code)
+    if (!name) plain.push([r.name, self.src])
+  }
+  return {
+    count: out.length,
+    code: 'export const SCRIPTLETS = {\n' + out.join(',\n') + '\n}\n' +
+      'export const RAW_SOURCES = new Map(' + JSON.stringify(plain.map(([n, s]) => [s.trim(), 'raw:' + n])) + ')\n'
+  }
+}
+
 // ------------------------------------------------ 4. Chrome MV3 build ---
 if (!mv2Only) {
-  console.log('> build Chrome MV3 extension in dist/mv3/')
+  console.log('> build Chrome MV3 extension in dist/plus-chromium-mv3/')
   fs.rmSync(mv3Out, { recursive: true, force: true })
   fs.mkdirSync(mv3Out, { recursive: true })
 
@@ -106,9 +142,17 @@ if (!mv2Only) {
   // Copy MV3 service worker & DNR manager
   fs.copyFileSync(path.join(mv3Src, 'background', 'dnr.js'), path.join(mv3Out, 'background', 'dnr.js'))
   fs.copyFileSync(path.join(mv3Src, 'background', 'sw.js'), path.join(mv3Out, 'background', 'sw.js'))
+  for (const f of ['priorities.js', 'scriptlet-calls.js']) fs.copyFileSync(path.join(mv3Src, 'background', f), path.join(mv3Out, 'background', f))
 
   // Prepare redirect resource lookup from Brave's resources.json
   const resources = JSON.parse(fs.readFileSync(path.join(ext, 'data', 'resources.json'), 'utf8'))
+  // Scriptlets as real functions: chrome.scripting can run those in the page
+  // regardless of its Content-Security-Policy, unlike an inline <script>.
+  const scriptlets = buildScriptlets(resources)
+  scriptlets.code = '// Generated by tools/build.mjs from Brave resources.json (MPL-2.0; uBlock Origin parts GPLv3)\n' +
+    (await esbuild.transform(scriptlets.code, { minifyWhitespace: true, legalComments: 'none' })).code
+  fs.writeFileSync(path.join(mv3Out, 'background', 'scriptlets.js'), scriptlets.code)
+  console.log(`  ${scriptlets.count} scriptlets packaged (${Math.round(scriptlets.code.length / 1024)} KB)`)
   const resourceByFile = new Map()
   const redirectMapAll = {}
   const sanitizeFile = (name) => name.replace(/[^a-zA-Z0-9._-]/g, '_')
@@ -135,8 +179,12 @@ if (!mv2Only) {
   let totalAggRules = 0
   let totalRawRules = 0
 
+  // Chrome accepts 1000 regex rules over all enabled static rulesets
+  let regexUsed = 0
+  const regexBudget = () => 950 - regexUsed
   const trackRedirects = (rules) => {
     for (const r of rules) {
+      if (r.condition.regexFilter) regexUsed++
       const p = r.action?.redirect?.extensionPath
       if (p) usedRedirects.add(p)
     }
@@ -149,14 +197,14 @@ if (!mv2Only) {
     if (!fs.existsSync(listFile)) continue
     const text = fs.readFileSync(listFile, 'utf8')
     const baseId = safeId(entry.uuid)
-    const defaultOn = !!entry.default_enabled || braveEnabled.has(entry.uuid)
+    const defaultOn = !!entry.default_enabled || (braveEnabled.has(entry.uuid) && !(entry.langs || []).length)
 
     if (entry.first_party_protections) {
       const std = convertFilterList(text, {
-        startId: 1, allowStartId: 500000, mode: 'standard-default', redirectMap: redirectMapAll
+        startId: 1, allowStartId: 500000, mode: 'standard-default', redirectMap: redirectMapAll, priorityOffset: LIST_PRIORITY, maxRegex: regexBudget()
       })
       const agg = convertFilterList(text, {
-        startId: 1, allowStartId: 500000, mode: 'aggressive-1p', redirectMap: redirectMapAll
+        startId: 1, allowStartId: 500000, mode: 'aggressive-1p', redirectMap: redirectMapAll, maxRegex: 0
       })
       const stdId = baseId + '_std'
       const aggId = baseId + '_1p'
@@ -172,7 +220,7 @@ if (!mv2Only) {
       totalRawRules += std.rawCount + agg.rawCount
     } else {
       const all = convertFilterList(text, {
-        startId: 1, allowStartId: 500000, mode: 'all', redirectMap: redirectMapAll
+        startId: 1, allowStartId: 500000, mode: 'all', redirectMap: redirectMapAll, priorityOffset: LIST_PRIORITY, maxRegex: regexBudget()
       })
       const stdId = baseId
       fs.writeFileSync(path.join(rulesetsDir, stdId + '.json'), JSON.stringify(all.rules))
@@ -212,5 +260,51 @@ if (!mv2Only) {
 
   console.log(`  MV3 DNR: ${ruleResources.length} rulesets · ${totalStdRules} std rules (+${totalAggRules} aggressive 1p) from ${totalRawRules} Brave rules · ${usedRedirects.size} redirect resources`)
 }
+
+// ------------------------------------------------ 5. Editions ---
+// plus-*  : everything.  brave-* : only what Brave Shields itself does.
+const dist = (name) => path.join(root, 'dist', name)
+const copyFresh = (from, to) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }) }
+function plainEdition (dir) {
+  fs.writeFileSync(path.join(dir, 'shared', 'edition.js'), "// Plain edition: only what Brave Shields itself does\nexport const PLUS = false\n")
+  fs.rmSync(path.join(dir, 'twitch'), { recursive: true, force: true })
+  const file = path.join(dir, 'manifest.json')
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'))
+  m.name = 'Shields (Brave engine)'
+  m.description = 'An unofficial port of Brave Shields: Brave’s ad-block engine, lists and privacy features, with nothing added.'
+  m.content_scripts = m.content_scripts.filter((c) => !c.js.some((f) => f.startsWith('twitch/')))
+  if (m.browser_specific_settings) m.browser_specific_settings.gecko.id = 'shields@ksa402.github.io'
+  fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
+}
+// Firefox: the MV2 build plus firefox/compat.js in front of every script
+function firefoxPackage (dir) {
+  copyFresh(ext, dir)
+  fs.copyFileSync(path.join(root, 'firefox', 'compat.js'), path.join(dir, 'shared', 'compat.js'))
+  for (const f of ['background.html', 'popup/popup.html', 'options/options.html', 'pages/blocked.html', 'pages/https.html']) {
+    const file = path.join(dir, f)
+    const html = fs.readFileSync(file, 'utf8')
+    const tag = `<script src="${f.includes('/') ? '../' : ''}shared/compat.js"></script>\n`
+    const at = html.search(/ *<script type="module"/)
+    if (at < 0) throw new Error(`${f}: no module script`)
+    fs.writeFileSync(file, html.slice(0, at) + tag + html.slice(at))
+  }
+  const file = path.join(dir, 'manifest.json')
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'))
+  delete m.minimum_chrome_version
+  delete m.author
+  m.permissions = m.permissions.filter((p) => p !== 'contentSettings')
+  for (const c of m.content_scripts) c.js.unshift('shared/compat.js')
+  m.browser_specific_settings = { gecko: { id: 'shields-plus@ksa402.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } }
+  fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
+}
+console.log('> packages')
+copyFresh(ext, dist('plus-chromium-mv2'))
+firefoxPackage(dist('plus-firefox'))
+const packages = ['chromium-mv2', 'firefox', ...(mv2Only ? [] : ['chromium-mv3'])]
+for (const name of packages) {
+  copyFresh(dist('plus-' + name), dist('brave-' + name))
+  plainEdition(dist('brave-' + name))
+}
+console.log('  ' + packages.flatMap((n) => ['brave-' + n, 'plus-' + n]).join(', '))
 
 console.log('done')

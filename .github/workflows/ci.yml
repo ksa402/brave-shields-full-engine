@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'v*']
   pull_request:
 
 env:
@@ -33,3 +33,13 @@ jobs:
       - run: npm ci
       - run: npm run build
       - run: npm test
+
+      # Real browsers, against a local server. Both are preinstalled on the runner.
+      - name: End-to-end (Chrome, Firefox)
+        run: |
+          status=0
+          for e in brave plus; do
+            node tools/test/e2e.mjs chromium-mv3 "$(which google-chrome)" $e || status=1
+            TRACE=1 node tools/test/e2e.mjs firefox "$(which firefox)" $e || status=1
+          done
+          exit $status

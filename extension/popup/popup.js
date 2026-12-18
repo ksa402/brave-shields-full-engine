@@ -1,9 +1,14 @@
 import { t, localize, send } from '../ui/i18n.js'
+import { PLUS } from '../shared/edition.js'
 
 localize()
 const $ = (id) => document.getElementById(id)
 let tab = null
 let state = null
+let opened = false
+// popup.html?tab=<id> opens the panel for a given tab (handy for testing in a normal tab)
+const forcedTab = Number(new URLSearchParams(location.search).get('tab'))
+const OPTIONAL = PLUS ? ['scripts3p', 'frames3p', 'fonts'] : []
 
 async function refresh () {
   state = await send({ type: 'getTabState', tabId: tab.id })
@@ -26,8 +31,11 @@ function render () {
   $('https').value = s.https
   $('scripts').checked = s.scripts
   $('fingerprinting').checked = s.fingerprinting !== 'off'
-  $('popups').checked = s.popups
+  if (PLUS) $('popups').checked = s.popups
   $('cookies').value = s.cookies
+  for (const k of OPTIONAL) $(k).checked = s[k]
+  if (!opened && OPTIONAL.some((k) => s[k])) $('optional').open = true
+  opened = true
   $('forget').checked = s.forget
   const list = $('blockedList')
   list.replaceChildren(...state.blocked.slice().reverse().map((b) => {
@@ -54,7 +62,14 @@ $('adblock').addEventListener('change', (e) => setSite({ adblock: e.target.value
 $('https').addEventListener('change', (e) => setSite({ https: e.target.value }))
 $('scripts').addEventListener('change', (e) => setSite({ scripts: e.target.checked }))
 $('fingerprinting').addEventListener('change', (e) => setSite({ fingerprinting: e.target.checked ? 'standard' : 'off' }))
-$('popups').addEventListener('change', (e) => setSite({ popups: e.target.checked }))
+if (PLUS) $('popups').addEventListener('change', (e) => setSite({ popups: e.target.checked }))
+for (const k of OPTIONAL) $(k).addEventListener('change', (e) => setSite({ [k]: e.target.checked }))
+for (const mode of PLUS ? ['pick', 'zap'] : ['pick']) {
+  $(mode).addEventListener('click', async () => {
+    await send({ type: 'startPicker', tabId: tab.id, mode: mode === 'zap' ? 'zap' : 'block' })
+    if (!forcedTab) window.close()
+  })
+}
 $('cookies').addEventListener('change', (e) => setSite({ cookies: e.target.value }))
 $('forget').addEventListener('change', (e) => setSite({ forget: e.target.checked }))
 $('countBtn').addEventListener('click', () => {
@@ -64,8 +79,6 @@ $('countBtn').addEventListener('click', () => {
 })
 $('openOptions').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage() })
 
-// popup.html?tab=<id> opens the panel for a given tab (handy for testing in a normal tab)
-const forcedTab = Number(new URLSearchParams(location.search).get('tab'))
 const pickTab = (cb) => forcedTab ? chrome.tabs.get(forcedTab, cb) : chrome.tabs.query({ active: true, currentWindow: true }, ([t]) => cb(t))
 pickTab(async (active) => {
   tab = active

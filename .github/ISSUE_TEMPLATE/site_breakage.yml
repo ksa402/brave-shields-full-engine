@@ -29,8 +29,15 @@ body:
     attributes:
       label: Does the same thing happen in Brave itself?
       options: [Yes, No, Not tested]
+  - type: dropdown
+    id: package
+    attributes:
+      label: Which package?
+      options: [brave-chromium-mv3, brave-chromium-mv2, brave-firefox, plus-chromium-mv3, plus-chromium-mv2, plus-firefox]
+    validations:
+      required: true
   - type: input
     id: browser
     attributes:
       label: Browser and version
-      placeholder: Helium 0.23.4.1
+      placeholder: Chrome 158

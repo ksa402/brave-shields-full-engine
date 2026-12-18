@@ -22,14 +22,6 @@
     applied = true
     try { apply(cfg) } catch (e) { console.error('Shields:', e) }
   }
-  if (self.__shieldsPending) {
-    self.__shieldsDeliver(self.__shieldsPending)
-  } else {
-    chrome.runtime.sendMessage({ type: 'frameConfig', url: location.href }, (cfg) => {
-      if (chrome.runtime.lastError) return
-      self.__shieldsDeliver(cfg)
-    })
-  }
 
   // ------------------------------------------------ gesture tracking
   // Tells the popup blocker which link (if any) the user actually clicked, so a
@@ -71,15 +63,17 @@
   }
 
   // ------------------------------------------------------------ main world
+  let cspNonce = null
   function runInPage (code) {
+    if (!document.documentElement) {
+      // pushed at commit time, before the parser created <html>
+      new MutationObserver((_, o) => { if (document.documentElement) { o.disconnect(); runInPage(code) } }).observe(document, { childList: true })
+      return
+    }
     try {
       const script = document.createElement('script')
-      // Reuse a page script nonce when present so nonce-based CSPs allow execution.
-      const existing = document.querySelector('script[nonce]')
-      if (existing) {
-        const nonce = existing.nonce || existing.getAttribute('nonce')
-        if (nonce) script.setAttribute('nonce', nonce)
-      }
+      // MV2: the background adds this one-time nonce to the page's CSP
+      if (cspNonce) script.setAttribute('nonce', cspNonce)
       script.appendChild(document.createTextNode(code))
       ;(document.head || document.documentElement).appendChild(script)
       script.remove()
@@ -107,9 +101,10 @@
 
   function apply (cfg) {
     if (!cfg.shields) return
+    cspNonce = cfg.cspNonce || null
     const parts = []
-    if (!cfg.skipMainWorldProtections && (cfg.farbling || cfg.gpc) && self.__shieldsPageProtections) {
-      parts.push(`(${self.__shieldsPageProtections.toString()})(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc })});`)
+    if (!cfg.skipMainWorldProtections && (cfg.farbling || cfg.gpc || cfg.forceEnglish) && self.__shieldsPageProtections) {
+      parts.push(`(${self.__shieldsPageProtections.toString()})(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish })});`)
     }
     if (cfg.twitchAdblock && !cfg.skipTwitchVaft && self.__shieldsTwitchVaft) {
       parts.push(self.__shieldsTwitchVaft)
@@ -130,6 +125,10 @@
   function setupCosmeticFiltering (c) {
     let exceptions = []
     let bundleInjected = false
+    // Firefox refuses adoptedStyleSheets through a content script's wrapper: use
+    // the page's own constructor and list there
+    const pageWindow = window.wrappedJSObject
+    let sheetAdopted = false
     const injectStylesheet = (css) => {
       if (css) chrome.runtime.sendMessage({ type: 'injectStylesheet', css }, () => void chrome.runtime.lastError)
     }
@@ -154,7 +153,9 @@
           }
         }
       }
-      if (!document.adoptedStyleSheets.includes(CC.cosmeticStyleSheet)) {
+      if (pageWindow) {
+        if (!sheetAdopted) { sheetAdopted = true; pageWindow.document.adoptedStyleSheets.push(CC.cosmeticStyleSheet) }
+      } else if (!document.adoptedStyleSheets.includes(CC.cosmeticStyleSheet)) {
         document.adoptedStyleSheets = [CC.cosmeticStyleSheet, ...document.adoptedStyleSheets]
       }
     }
@@ -207,6 +208,7 @@
     // --- ApplyRules -------------------------------------------------------
     // kPreInitScript + kCosmeticFilteringInitScript
     const CC = (window.content_cosmetic ||= {})
+    if (pageWindow) CC.cosmeticStyleSheet ||= new pageWindow.CSSStyleSheet()
     if (CC.hide1pContent === undefined) CC.hide1pContent = c.hide1pContent
     if (CC.generichide === undefined) CC.generichide = c.generichide
     if (CC.firstSelectorsPollingDelayMs === undefined) CC.firstSelectorsPollingDelayMs = c.isMainFrame ? undefined : 1000
@@ -244,5 +246,17 @@
     stylesheet += selectorsToSheet(c.forceHideSelectors)
     injectStylesheet(stylesheet)
     if (!c.hide1pContent) executeObservingBundleEntryPoint()
+  }
+
+  // ------------------------------------------------------------- start
+  // Last on purpose: a config that is already waiting is applied right here, so
+  // everything above must be initialised.
+  if (self.__shieldsPending) {
+    self.__shieldsDeliver(self.__shieldsPending)
+  } else {
+    chrome.runtime.sendMessage({ type: 'frameConfig', url: location.href }, (cfg) => {
+      if (chrome.runtime.lastError) return
+      self.__shieldsDeliver(cfg)
+    })
   }
 })()

@@ -25,6 +25,11 @@
     </button>
     <ul id="blockedList" class="blocked" hidden></ul>
 
+    <div class="tools">
+      <button class="btn" id="pick" data-i18n="pick"></button>
+      <button class="btn" id="zap" data-plus data-i18n="zap"></button>
+    </div>
+
     <details id="advanced" open>
       <summary data-i18n="advanced"></summary>
       <div class="controls">
@@ -42,7 +47,7 @@
           </select></div>
         <div class="row"><span data-i18n="scripts"></span><label class="switch"><input type="checkbox" id="scripts"><span></span></label></div>
         <div class="row"><span data-i18n="fingerprinting"></span><label class="switch"><input type="checkbox" id="fingerprinting"><span></span></label></div>
-        <div class="row"><span data-i18n="popups"></span><label class="switch"><input type="checkbox" id="popups"><span></span></label></div>
+        <div class="row" data-plus><span data-i18n="popups"></span><label class="switch"><input type="checkbox" id="popups"><span></span></label></div>
         <div class="row"><span data-i18n="cookies"></span>
           <select id="cookies">
             <option value="all" data-i18n="cookiesAll"></option>
@@ -50,6 +55,14 @@
             <option value="off" data-i18n="disabled"></option>
           </select></div>
         <div class="row"><span data-i18n="forget"></span><label class="switch"><input type="checkbox" id="forget"><span></span></label></div>
+      </div>
+    </details>
+    <details id="optional" data-plus>
+      <summary data-i18n="optional"></summary>
+      <div class="controls">
+        <div class="row"><span data-i18n="scripts3p"></span><label class="switch"><input type="checkbox" id="scripts3p"><span></span></label></div>
+        <div class="row"><span data-i18n="frames3p"></span><label class="switch"><input type="checkbox" id="frames3p"><span></span></label></div>
+        <div class="row"><span data-i18n="fonts"></span><label class="switch"><input type="checkbox" id="fonts"><span></span></label></div>
       </div>
     </details>
   </section>

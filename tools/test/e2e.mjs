@@ -1,0 +1,401 @@
+// End-to-end test in a real browser, against a local server that answers for
+// every host name (nothing touches the internet). Uses a throwaway profile.
+//
+//   node tools/test/e2e.mjs chromium-mv3 "<path to Chrome>"
+//   node tools/test/e2e.mjs chromium-mv2 "<path to an MV2-capable Chromium browser>"
+//   node tools/test/e2e.mjs firefox "<path to Firefox>"
+// Add "brave" as a third argument to test the plain edition.
+import { spawn, execFileSync } from 'node:child_process'
+import http from 'node:http'
+import https from 'node:https'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+
+const [pkg, browser, edition = 'plus'] = process.argv.slice(2)
+const mode = pkg.replace('chromium-', '')
+const ff = mode === 'firefox'
+const plus = edition === 'plus'
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shields-e2e-'))
+// Chrome on Windows can't read paths over 260 characters: test from a short one
+const extDir = path.join(tmp, 'ext')
+fs.cpSync(path.join(root, 'dist', `${edition}-${pkg}`), extDir, { recursive: true })
+const MANIFEST = JSON.parse(fs.readFileSync(path.join(extDir, 'manifest.json'), 'utf8'))
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+async function until (fn, ms = 10000) {
+  const end = Date.now() + ms
+  let v
+  do { v = await Promise.resolve().then(fn).catch(() => null); if (v) return v; await sleep(100) } while (Date.now() < end)
+  return v
+}
+
+// ------------------------------------------------------------ server ---
+const seen = [] // { scheme, host, url, headers }
+const page = (body, head = '') => `<!doctype html><title>t</title>${head}<body style="margin:0">${body}`
+function handler (scheme) {
+  return (req, res) => {
+    const host = req.headers.host.replace(/:\d+$/, '')
+    const u = new URL(req.url, `${scheme}://${host}`)
+    seen.push({ scheme, host, url: u.href, headers: req.headers })
+    const send = (type, body, headers = {}) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers }); res.end(body) }
+    if (u.pathname.endsWith('.js')) return send('text/javascript', `window.loaded=(window.loaded||[]);loaded.push(${JSON.stringify(host + u.pathname)})`)
+    if (u.pathname === '/setcookie') return send('text/html', page('c'), { 'set-cookie': ['plain=1; SameSite=None; Secure; Path=/', 'chips=1; SameSite=None; Secure; Path=/; Partitioned'] })
+    if (u.pathname === '/font.woff2') return send('font/woff2', 'x')
+    if (u.pathname === '/csp') return send('text/html', page('csp'), { 'content-security-policy': "default-src 'none'; script-src 'none'" })
+    if (u.pathname === '/unsafe') return send('text/html', page('<img src="https://other.example/ref.png">'), { 'referrer-policy': 'unsafe-url' })
+    if (u.pathname === '/noref') return send('text/html', page('<img src="https://other.example/ref.png">'), { 'referrer-policy': 'no-referrer' })
+    if (u.pathname === '/ads') return send('text/html', page(`<script src="https://www.googletagmanager.com/gtm.js?id=1"></script><script src="https://securepubads.g.doubleclick.net/x.js"></script><script src="https://cdn.example/lib.js"></script><script src="${FP_PATH}"></script>`))
+    if (u.pathname === '/cookies') return send('text/html', page('<iframe src="https://embed.example/setcookie"></iframe>'))
+    if (u.pathname === '/frame') return send('text/html', page('<iframe src="https://embed.example/inner"></iframe>'))
+    if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
+    if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
+    if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
+    if (u.pathname.endsWith('.png')) return send('image/png', '')
+    send('text/html', page('ok'))
+  }
+}
+let FP_PATH = '/x.js' // a first-party path Brave's default lists match
+
+execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=shields-e2e', '-keyout', path.join(tmp, 'k.pem'), '-out', path.join(tmp, 'c.pem')], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } })
+const plain = http.createServer(handler('http')).listen(0, '127.0.0.1')
+const secure = https.createServer({ key: fs.readFileSync(path.join(tmp, 'k.pem')), cert: fs.readFileSync(path.join(tmp, 'c.pem')) }, handler('https')).listen(0, '127.0.0.1')
+await Promise.all([plain, secure].map((s) => s.listening || new Promise((resolve) => s.once('listening', resolve))))
+
+// ------------------------------------------------------------ browsers ---
+const ready = (p) => until(() => p.run('document.readyState === "complete" && location.href !== "about:blank"'))
+
+// Chromium, through the DevTools protocol over a pipe
+function chromium () {
+  const child = spawn(browser, [
+    `--user-data-dir=${path.join(tmp, 'profile')}`, '--headless=new', '--no-first-run', '--no-default-browser-check', '--lang=en-US',
+    '--remote-debugging-pipe', '--enable-unsafe-extension-debugging', '--ignore-certificate-errors', '--disable-component-update',
+    `--host-resolver-rules=MAP noshttps.example:443 127.0.0.1:1, MAP *:443 127.0.0.1:${secure.address().port}, MAP *:80 127.0.0.1:${plain.address().port}`,
+    ...(mode === 'mv2' ? [`--load-extension=${extDir}`] : []), 'about:blank'
+  ], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+  let seq = 0
+  const pending = new Map()
+  let buffer = ''
+  child.stdio[4].setEncoding('utf8')
+  child.stdio[4].on('data', (chunk) => {
+    buffer += chunk
+    for (let i; (i = buffer.indexOf('\0')) >= 0; buffer = buffer.slice(i + 1)) {
+      const m = JSON.parse(buffer.slice(0, i))
+      const p = pending.get(m.id)
+      if (p) { pending.delete(m.id); m.error ? p.reject(new Error(m.error.message)) : p.resolve(m.result) }
+    }
+  })
+  const cdp = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    const id = ++seq
+    pending.set(id, { resolve, reject })
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('timeout: ' + method)) }, 60000).unref()
+    child.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0')
+  })
+  const targets = async () => (await cdp('Target.getTargets')).targetInfos
+  const pages = async () => (await targets()).filter((t) => t.type === 'page')
+  async function attach (targetId) {
+    const { sessionId } = await cdp('Target.attachToTarget', { targetId, flatten: true })
+    const send = (m, p) => cdp(m, p, sessionId)
+    const run = async (expression) => {
+      const r = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true })
+      if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text)
+      return r.result.value
+    }
+    return { targetId, send, run, close: () => cdp('Target.closeTarget', { targetId }).catch(() => {}) }
+  }
+  async function open (url) {
+    const p = await attach((await cdp('Target.createTarget', { url: 'about:blank' })).targetId)
+    seen.length = 0
+    await p.send('Page.navigate', { url })
+    await ready(p)
+    await sleep(700) // let late subresources and content scripts settle
+    return p
+  }
+  async function click (p, x, y) {
+    for (const type of ['mousePressed', 'mouseReleased']) await p.send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: 1 })
+  }
+  return { child, cdp, targets, pages, attach, open, click, quit: () => cdp('Browser.close') }
+}
+
+// Firefox, through WebDriver BiDi
+// BiDi may not open moz-extension: pages. In the throwaway copy under test, a
+// small bridge lets https://bridge.example/ talk to the background page.
+function addBridge () {
+  fs.writeFileSync(path.join(extDir, 'test-bridge-content.js'), `addEventListener('shields-cmd', (e) => {
+    const { id, m } = JSON.parse(e.detail)
+    browser.runtime.sendMessage({ type: '__test', m }).then((r) => dispatchEvent(new CustomEvent('shields-reply-' + id, { detail: JSON.stringify(r === undefined ? null : r) })))
+  })
+  document.documentElement.dataset.bridge = browser.runtime.getURL('')`)
+  fs.writeFileSync(path.join(extDir, 'test-bridge.js'), `import { handleShared } from './background/messages.js'
+    import { startPicker } from './background/menus.js'
+    browser.runtime.onMessage.addListener((msg, sender) => {
+      if (msg.type !== '__test') return
+      const m = msg.m
+      if (m.type === '__tab') return browser.tabs.query({}).then((ts) => ts.find((t) => t.url === m.url)?.id)
+      if (m.type === 'startPicker') return startPicker(m.tabId, m.mode).then(() => true, (e) => String(e))
+      return handleShared(m, { url: browser.runtime.getURL('') })
+    })`)
+  const bg = path.join(extDir, 'background.html')
+  if (process.env.TRACE) {
+    const f = path.join(extDir, 'content', 'content.js')
+    const note = (x) => `;(() => { const w = window.wrappedJSObject; w.__trace = (w.__trace || '') + (${x}) + ' '; })();`
+    let c = fs.readFileSync(f, 'utf8')
+    c = c.replace('  let applied = false\n', `  ${note("'load'")}\n  let applied = false\n`)
+      .replace('    applied = true\n', `    applied = true\n    ${note("'deliver:' + (cfg.cspNonce || 'NO-NONCE').slice(0, 6) + ':' + !!document.documentElement + ':' + cfg.shields")}\n`)
+      .replace("console.error('Shields:', e)", `${note("'error:' + e")}`)
+      .replace('      script.remove()\n', `      ${note("'inserted'")}\n      script.remove()\n`)
+      .replace('      if (chrome.runtime.lastError) return\n      self', `      ${note("'reply:' + typeof cfg + (chrome.runtime.lastError ? chrome.runtime.lastError.message : '')")}\n      if (chrome.runtime.lastError) return\n      self`)
+    fs.writeFileSync(f, c)
+  }
+  fs.appendFileSync(bg, '<script type="module" src="test-bridge.js"></script>\n')
+  MANIFEST.content_scripts.push({ matches: ['https://bridge.example/*'], js: ['test-bridge-content.js'], run_at: 'document_start' })
+  fs.writeFileSync(path.join(extDir, 'manifest.json'), JSON.stringify(MANIFEST))
+}
+
+const FF_UUID = 'b7a5c1de-0000-4000-8000-5e1d5e1d5e1d'
+async function firefox () {
+  addBridge()
+  const profile = path.join(tmp, 'profile')
+  fs.mkdirSync(profile)
+  const pref = (k, v) => `user_pref(${JSON.stringify(k)}, ${JSON.stringify(v)});`
+  fs.writeFileSync(path.join(profile, 'user.js'), [
+    pref('network.dns.forceResolve', '127.0.0.1'),
+    pref('network.socket.forcePort', `443=${secure.address().port};80=${plain.address().port}`),
+    pref('extensions.webextensions.uuids', JSON.stringify({ [MANIFEST.browser_specific_settings.gecko.id]: FF_UUID })),
+    pref('intl.accept_languages', 'en-US, en'), pref('browser.shell.checkDefaultBrowser', false), pref('datareporting.policy.dataSubmissionEnabled', false),
+    pref('dom.disable_open_during_load', true), pref('browser.safebrowsing.malware.enabled', false), pref('privacy.trackingprotection.enabled', false),
+    pref('dom.security.https_first', false), pref('dom.security.https_first_schemeless', false), pref('network.trr.mode', 5)
+  ].join('\n'))
+  const child = spawn(browser, ['--headless', '--profile', profile, '--remote-debugging-port', '0', '--no-remote'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  let log = ''
+  child.stderr.setEncoding('utf8').on('data', (c) => { log += c; if (process.env.DEBUG) process.stderr.write(c) })
+  const ws = new WebSocket(await until(() => /WebDriver BiDi listening on (ws:\S+)/.exec(log)?.[1], 60000) + '/session')
+  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
+  let seq = 0
+  const pending = new Map()
+  ws.onmessage = (e) => { const m = JSON.parse(e.data); const p = pending.get(m.id); if (p) { pending.delete(m.id); m.type === 'error' ? p.reject(new Error(`${m.error}: ${m.message}`)) : p.resolve(m.result) } }
+  const bidi = (method, params = {}) => new Promise((resolve, reject) => {
+    const id = ++seq
+    pending.set(id, { resolve, reject })
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('timeout: ' + method)) }, 60000).unref()
+    ws.send(JSON.stringify({ id, method, params }))
+  })
+  await bidi('session.new', { capabilities: { alwaysMatch: { acceptInsecureCerts: true } } })
+  await bidi('webExtension.install', { extensionData: { type: 'path', path: extDir } })
+  const pages = async () => (await bidi('browsingContext.getTree', { maxDepth: 0 })).contexts
+  const page = (context) => ({
+    context,
+    run: async (expression) => {
+      const r = await bidi('script.evaluate', { expression: `(async () => JSON.stringify(await (${expression})) ?? "null")()`, target: { context }, awaitPromise: true, userActivation: false })
+      if (r.type === 'exception') throw new Error(r.exceptionDetails.text)
+      return JSON.parse(r.result.value)
+    },
+    close: () => bidi('browsingContext.close', { context }).catch(() => {})
+  })
+  const open = async (url) => {
+    const p = page((await bidi('browsingContext.create', { type: 'tab' })).context)
+    seen.length = 0
+    await bidi('browsingContext.navigate', { context: p.context, url, wait: 'none' })
+    await ready(p)
+    await sleep(700)
+    return p
+  }
+  const click = (p, x, y) => bidi('input.performActions', { context: p.context, actions: [{ type: 'pointer', id: 'mouse', actions: [{ type: 'pointerMove', x: Math.round(x), y: Math.round(y) }, { type: 'pointerDown', button: 0 }, { type: 'pointerUp', button: 0 }] }] })
+  return { child, pages, open, click, closeContext: (context) => bidi('browsingContext.close', { context }), quit: () => bidi('browser.close') }
+}
+
+const drv = ff ? await firefox() : chromium()
+const { cdp, targets, pages, attach, open, click } = drv
+
+let failed = 0
+let passed = 0
+function check (name, good, info) {
+  good ? passed++ : failed++
+  console.log(`${good ? 'ok  ' : 'FAIL'} ${name}${good ? '' : '  ' + JSON.stringify(info)}`)
+}
+const hit = (s) => seen.filter((r) => r.url.includes(s))
+
+try {
+  const id = ff ? FF_UUID : mode === 'mv2'
+    ? await until(async () => {
+      for (const t of (await targets()).filter((t) => t.type === 'background_page')) {
+        const b = await attach(t.targetId)
+        if (await b.run('chrome.runtime.getManifest().name') === MANIFEST.name) return new URL(t.url).host
+      }
+    }, 30000)
+    : (await cdp('Extensions.loadUnpacked', { path: extDir })).id
+  if (!id) throw new Error('the extension did not load')
+  const ui = await open(ff ? 'https://bridge.example/' : `chrome-extension://${id}/options/options.html`)
+  if (!ff) {
+    // another bundled blocker (Helium ships uBlock Origin) would hide our mistakes
+    const ext = await open('chrome://extensions/')
+    await ext.run(`chrome.management.getAll().then((l) => Promise.all(l.filter((e) => e.id !== '${id}' && e.enabled && e.type === 'extension').map((e) => chrome.management.setEnabled(e.id, false).catch(() => {}))))`).catch(() => {})
+    await ext.close()
+  }
+  let cmd = 0
+  const msg = (m) => ff ? ui.run(`new Promise((resolve) => { const id = ${++cmd}; addEventListener('shields-reply-' + id, (e) => resolve(JSON.parse(e.detail)), { once: true }); dispatchEvent(new CustomEvent('shields-cmd', { detail: JSON.stringify({ id, m: ${JSON.stringify(m)} }) })) })`) : ui.run(`chrome.runtime.sendMessage(${JSON.stringify(m)}).then((r) => r === undefined ? null : r)`)
+  const opts = await until(async () => { const o = await msg({ type: 'getOptions' }); return o?.engine.state === 'ready' && o }, 60000)
+  if (!opts) throw new Error('the engine did not start')
+  if (opts.engine.missing.length) throw new Error('lists missing: ' + opts.engine.missing)
+  console.log(`# ${edition} ${pkg}: ${await ui.run('navigator.userAgent.match(/(Chrome|Firefox)\\/\\S+/)[0]')}, ${opts.engine.lists} lists`)
+  if (mode === 'mv3') check('static rulesets and settings rules are active', await until(async () => (await ui.run('chrome.declarativeNetRequest.getEnabledRulesets()')).length >= 8 && (await ui.run('chrome.declarativeNetRequest.getDynamicRules()')).length >= 6, 20000))
+  const site = (host, patch) => msg({ type: 'setSite', host, patch })
+  // everything the test changes is undone by this between groups
+  const reset = async () => { await msg({ type: 'resetAll' }); await msg({ type: 'setGlobal', patch: { customFilters: '' } }) }
+  if (!plus) {
+    check('no extra lists, switches or values', !opts.lists.some((l) => ['adguard', 'ublock', 'security', 'other'].includes(l.group)) && !('popups' in opts.defaults) && !('twitchAdblock' in opts.global) && !('webrtc' in opts.global))
+    if (!ff) check('no controls for features Brave lacks', await ui.run('!document.querySelector("[data-plus]") && !document.querySelector("#exportBtn")'))
+    await site('news.example', { scripts3p: true, popups: true })
+    check('extras cannot be switched on', !Object.keys((await msg({ type: 'getOptions' })).sites).length)
+  }
+
+  // a first-party address that only Aggressive mode blocks
+  const wasm = await import('../../extension/engine/shields_engine.js')
+  wasm.initSync({ module: fs.readFileSync(path.join(root, 'extension/engine/shields_engine_bg.wasm')) })
+  const b = new wasm.EngineBuilder(); b.add_list(fs.readFileSync(path.join(root, 'extension/data/lists/default.txt'), 'utf8'), 1)
+  const engine = wasm.Shields.deserialize(b.build(), new wasm.EngineBuilder().build())
+  FP_PATH = ['/adsbygoogle.js', '/pagead/js/adsbygoogle.js', '/ads/js/ads.js', '/prebid.js', '/advert.js', '/adframe.js', '/banner-ads.js'].find((x) => JSON.parse(engine.should_start_request('https://news.example' + x, 'script', 'https://news.example/', 'GET', true)).matched)
+
+  // ---- network
+  let p = await open('https://news.example/ads')
+  check('tracker replaced by a harmless stand-in', !hit('googletagmanager').length, hit('googletagmanager'))
+  check('ad script blocked', !hit('doubleclick').length)
+  check('normal third-party script loads', hit('cdn.example/lib.js').length === 1)
+  check('Standard: first-party script allowed', hit('news.example' + FP_PATH).length === 1, FP_PATH)
+  check('Global Privacy Control header', hit('cdn.example')[0]?.headers['sec-gpc'] === '1')
+  await site('news.example', { adblock: 'aggressive' }); await p.close(); p = await open('https://news.example/ads')
+  check('Aggressive for one site blocks the first-party script', !hit('news.example' + FP_PATH).length)
+  await p.close(); p = await open('https://blog.example/ads')
+  check('... and other sites stay on Standard', hit('blog.example' + FP_PATH).length === 1)
+  await site('news.example', { adblock: 'off' }); await p.close(); p = await open('https://news.example/ads')
+  check('"Allow all" lets ads load', await until(() => hit('doubleclick').length === 1 && hit('cdn.example').length === 1, 5000))
+  check('... but keeps GPC', hit('cdn.example')[0]?.headers['sec-gpc'] === '1')
+  await site('news.example', { shields: false, adblock: 'standard' }); await p.close(); p = await open('https://news.example/ads')
+  check('Shields down: nothing blocked, no GPC', await until(() => hit('doubleclick').length === 1 && hit('cdn.example').length === 1, 5000) && !hit('cdn.example')[0].headers['sec-gpc'], seen.map((r) => [r.url, r.headers['sec-gpc']]))
+  await p.close(); await reset()
+
+  // ---- optional switches
+  if (plus) {
+    await site('news.example', { scripts3p: true, frames3p: true, fonts: true })
+    p = await open('https://news.example/ads'); check('optional: third-party scripts blocked', !hit('cdn.example').length)
+    await p.close(); p = await open('https://news.example/frame'); check('optional: third-party frames blocked', !hit('embed.example').length)
+    await p.close(); p = await open('https://news.example/font'); check('optional: remote fonts blocked', !hit('font.woff2').length)
+    await p.close(); await reset()
+    p = await open('https://news.example/font'); check('... and off by default', hit('font.woff2').length === 1); await p.close()
+    await msg({ type: 'setGlobal', patch: { forceEnglish: true } })
+    p = await open('https://news.example/'); check('optional: English version requested', hit('news.example')[0].headers['accept-language'] === 'en-US,en;q=0.9' && await p.run('navigator.languages.join()') === 'en-US,en')
+    await p.close(); await reset()
+  }
+
+  // ---- page scripts under a strict CSP
+  await msg({ type: 'setGlobal', patch: { customFilters: 'news.example##+js(set-constant, shieldsTest, true)\n||news.example^$removeparam=junk\n' } })
+  p = await open('https://news.example/csp')
+  check('scriptlet runs despite a strict CSP', await p.run('window.shieldsTest') === true, await p.run('String(window.shieldsTest)'))
+  check('farbling and GPC run despite a strict CSP', await p.run('navigator.globalPrivacyControl === true && screen.width === innerWidth'))
+  await p.close()
+  // the protections race the page's parser: none may lose
+  const many = await Promise.all(Array.from({ length: 12 }, () => open('https://news.example/csp')))
+  const results = await Promise.all(many.map(async (q) => await until(() => q.run('navigator.globalPrivacyControl === true && window.shieldsTest === true'), 8000) || await q.run('({ gpc: navigator.globalPrivacyControl, scriptlet: String(window.shieldsTest), url: location.href, state: document.readyState, trace: window.__trace, sheets: document.adoptedStyleSheets.length })')))
+  check('protections land on every one of 12 parallel page loads', results.every((r) => r === true), results)
+  await Promise.all(many.map((q) => q.close()))
+  p = await open('https://news.example/?a=1&junk=2')
+  check('$removeparam cleans the page address', await p.run('location.search') === '?a=1', await p.run('location.search'))
+  await p.close(); await reset()
+
+  // ---- navigation
+  p = await open('https://news.example/?a=1&fbclid=x'); check('tracking parameter removed', await p.run('location.search') === '?a=1'); await p.close()
+  p = await open('https://go.skimresources.com/?url=https%3A%2F%2Fshop.example%2F'); check('tracking redirect skipped', await until(() => p.run('location.href === "https://shop.example/"'))); await p.close()
+  p = await open('http://news.example/'); check('HTTP upgraded to HTTPS', await p.run('location.protocol') === 'https:'); await p.close()
+  if (!ff) { p = await open('http://noshttps.example/'); check('falls back to HTTP when the site has no HTTPS', await until(() => p.run('location.href === "http://noshttps.example/"'))); await p.close() }
+  for (const u of ['http://nas/', ...(ff ? [] : ['http://192.168.1.1/'])]) { p = await open(u); check(`local address not upgraded: ${u}`, await p.run('location.href') === u, await p.run('location.href')); await p.close() }
+
+  // ---- referrer
+  p = await open('https://news.example/unsafe'); check('referrer capped to the origin', hit('ref.png')[0]?.headers.referer === 'https://news.example/', hit('ref.png')[0]?.headers.referer); await p.close()
+  p = await open('https://news.example/noref'); check('a site’s no-referrer policy is kept', hit('ref.png')[0] && !hit('ref.png')[0].headers.referer, hit('ref.png')[0]?.headers.referer); await p.close()
+
+  // ---- cookies
+  const cookieSent = async () => { const q = await open('https://news.example/cookies'); await q.close(); const q2 = await open('https://news.example/cookies'); await q2.close(); return hit('embed.example/setcookie')[0]?.headers.cookie || '' }
+  let cookie
+  if (ff) {
+    // Firefox keeps a separate cookie jar per visited site instead of blocking
+    await cookieSent()
+    p = await open('https://blog.example/cookies'); cookie = hit('embed.example/setcookie')[0]?.headers.cookie || ''; await p.close()
+    check('cross-site cookie not shared between sites', !cookie.includes('plain='), cookie)
+    await site('news.example', { cookies: 'all' }); cookie = await cookieSent()
+    check('all cookies blocked for one site', !cookie, cookie)
+  } else {
+    cookie = await cookieSent()
+    check('cross-site cookie blocked', !cookie.includes('plain='), cookie)
+    check('partitioned cookie still works', cookie.includes('chips='), cookie)
+    await site('news.example', { cookies: 'off' }); cookie = await cookieSent()
+    check('cross-site cookies allowed for one site', cookie.includes('plain='), cookie)
+  }
+  await reset()
+
+  // ---- popunders
+  const count = async () => (await pages()).length
+  p = await open('https://news.example/pop'); let before = await count()
+  await click(p, 100, 100); await sleep(1500)
+  if (plus) {
+    check('popunder from a click on empty space closed', await count() === before, await count() - before)
+    await click(p, 100, 330); await sleep(1500)
+    check('popunder from a link click closed, link followed', await count() === before && await p.run('location.pathname') === '/next', [await count() - before, await p.run('location.pathname')])
+  } else {
+    check('popups are left to the browser, as in Brave', await count() === before + 1, await count() - before)
+    for (const t of await pages()) if (/\/ad$/.test(t.url)) await (ff ? drv.closeContext?.(t.context) : cdp('Target.closeTarget', { targetId: t.targetId }))
+  }
+  await p.close()
+
+  // ---- element picker
+  p = await open('https://news.example/pick')
+  const tabId = ff ? await msg({ type: '__tab', url: 'https://news.example/pick' }) : await ui.run('chrome.tabs.query({url: "https://news.example/pick"}).then((t) => t[0].id)')
+  check('picker starts', await msg({ type: 'startPicker', tabId, mode: 'block' }) === true)
+  await sleep(300); await click(p, 50, 50); await sleep(300)
+  // the UI is in a closed shadow root: find the Block button through the DOM
+  // domain, or by its place in the bottom corner
+  if (ff) await click(p, await p.run('innerWidth') - 50, await p.run('innerHeight') - 44)
+  else {
+    const { root: dom } = await p.send('DOM.getDocument', { depth: -1, pierce: true })
+    const find = (node, f) => { if (f(node)) return node; for (const k of [...(node.children || []), ...(node.shadowRoots || [])]) { const r = find(k, f); if (r) return r } }
+    const btn = find(dom, (x) => x.nodeName === 'BUTTON' && x.attributes?.includes('go'))
+    const { model } = await p.send('DOM.getBoxModel', { nodeId: btn.nodeId })
+    await click(p, (model.content[0] + model.content[2]) / 2, (model.content[1] + model.content[5]) / 2)
+  }
+  const hidden = 'getComputedStyle(document.querySelector(".promo-box")).display === "none"'
+  check('picked element disappears', await until(() => p.run(hidden), 3000))
+  check('picker saves a custom filter', await until(async () => (await msg({ type: 'getOptions' })).global.customFilters.trim() === 'news.example##div.promo-box', 15000), (await msg({ type: 'getOptions' })).global.customFilters)
+  await p.close(); await until(async () => (await msg({ type: 'getOptions' })).engine.state === 'ready'); p = await open('https://news.example/pick')
+  check('... and it stays hidden after a reload', await until(() => p.run(hidden), 5000) && await p.run('getComputedStyle(document.querySelector("#keep")).display !== "none"'))
+  await p.close()
+
+  // ---- backup
+  if (plus) {
+  const backup = await msg({ type: 'exportSettings' })
+  await reset()
+  check('backup restores settings', (await msg({ type: 'importSettings', data: backup })).ok && (await msg({ type: 'getOptions' })).global.customFilters.includes('promo-box'))
+  await reset()
+  }
+
+  if (process.env.SHOTS && !ff) {
+    p = await open('https://news.example/ads')
+    const tid = await ui.run('chrome.tabs.query({url: "https://news.example/ads"}).then((t) => t[0].id)')
+    const shot = async (q, w, h, name) => { await q.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(600); fs.writeFileSync(path.join(process.env.SHOTS, name), Buffer.from((await q.send('Page.captureScreenshot', { captureBeyondViewport: true })).data, 'base64')) }
+    const pop = await open(`${ff ? 'moz' : 'chrome'}-extension://${id}/popup/popup.html?tab=${tid}`)
+    if (plus) await pop.run('document.getElementById("optional").open = true')
+    await shot(pop, 340, 760, `${edition}-${mode}-popup.png`)
+    const o2 = await open(`${ff ? 'moz' : 'chrome'}-extension://${id}/options/options.html`)
+    await shot(o2, 900, 2100, `${edition}-${mode}-options.png`)
+  }
+} catch (e) {
+  failed++
+  console.error('FAIL', e)
+} finally {
+  await Promise.race([drv.quit().catch(() => {}), sleep(3000)])
+  drv.child.kill()
+  plain.close(); secure.close(); plain.closeAllConnections(); secure.closeAllConnections()
+  await sleep(500)
+  try { fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 300 }) } catch {}
+}
+console.log(`\n${edition} ${pkg}: ${passed} passed, ${failed} failed`)
+process.exit(failed ? 1 : 0)

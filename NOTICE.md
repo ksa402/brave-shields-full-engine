@@ -25,4 +25,17 @@ It is an independent project and is not affiliated with or endorsed by Brave Sof
 | EasyList, EasyPrivacy, Fanboy lists | https://easylist.to/ | GPLv3 / CC BY-SA 3.0 (dual) |
 | Regional lists | see each list's header and source URL in `list_catalog.json` | as stated by each list |
 
+## Optional lists (Plus edition)
+
+Not bundled. They're downloaded from their authors when you turn them on.
+
+| List | Source | License |
+|---|---|---|
+| AdGuard filters | https://github.com/AdguardTeam/AdguardFilters, https://github.com/AdguardTeam/AdGuardSDNSFilter | GPLv3 |
+| uBlock filters (Annoyances, Badware) | https://github.com/uBlockOrigin/uAssets | GPLv3 |
+| URLhaus, Phishing | https://gitlab.com/malware-filter | see each project |
+| Peter Lowe's list | https://pgl.yoyo.org/adservers/ | see the site |
+
+No code from uBlock Origin or AdGuard's extensions is included, apart from the uBlock Origin scriptlets in `resources.json`. The features inspired by them were written for this project.
+
 Each list file keeps its original header, which states its license and maintainers.
