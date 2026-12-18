@@ -33,6 +33,14 @@
     <div class="row"><span data-i18n="updateCheck"></span><label class="switch"><input type="checkbox" data-global="updateCheck"><span></span></label></div>
   </section>
 
+  <section class="card" id="blockers">
+    <h2 data-i18n="blockersTitle"></h2>
+    <p class="muted" data-i18n="blockersHint"></p>
+    <p id="blockersResult" role="status"></p>
+    <button class="btn" id="blockersCheck" data-i18n="blockersCheck"></button>
+    <a class="link" href="#" id="blockersStop" data-i18n="blockersStop" hidden></a>
+  </section>
+
   <section class="card">
     <h2 data-i18n="defaultsTitle"></h2>
     <div class="row"><span data-i18n="adblock"></span>
@@ -136,5 +144,6 @@
 </main>
 <script type="module" src="options.js"></script>
 <script type="module" src="updates.js"></script>
+<script type="module" src="blockers.js"></script>
 </body>
 </html>

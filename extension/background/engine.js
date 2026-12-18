@@ -64,8 +64,8 @@ const BRAVE_DATA = {
   'webcompat-exceptions.json': { url: LISTS_REPO + 'webcompat-exceptions.json', check: isRuleArray },
   'https-upgrade-exceptions-list.txt': { url: LISTS_REPO + 'https-upgrade-exceptions-list.txt', check: (t) => t.length > 0 && !t.includes('<') },
   'list_catalog.json': { url: RES_REPO + 'filter_lists/list_catalog.json', check: (t) => { const j = JSON.parse(t); return Array.isArray(j) && j.length > 20 && j.every((e) => e.uuid && Array.isArray(e.sources)) } },
-  // Scriptlets are code. MV3 ships them inside the package, so only MV2 updates
-  // them. This file holds Brave's own scriptlets; the rest (from uBlock Origin)
+  // Scriptlets are code. Chrome (MV3) and Mozilla only allow code from inside the
+  // package, so only Chromium's MV2 package updates them. This file holds Brave's own scriptlets; the rest (from uBlock Origin)
   // comes with the package, so the download is laid over it.
   'resources.json': {
     url: RES_REPO + 'dist/resources.json',
@@ -236,7 +236,7 @@ class EngineManager {
     let changed = 0
     const version = chrome.runtime.getManifest().version
     await Promise.all(Object.entries(BRAVE_DATA).map(async ([name, f]) => {
-      if (f.mv2Only && this.mode !== 'mv2') return
+      if (f.mv2Only && (this.mode !== 'mv2' || typeof browser !== 'undefined')) return
       try {
         const r = await fetch(f.url, { cache: 'no-cache', credentials: 'omit' })
         if (!r.ok) throw new Error(`HTTP ${r.status}`)

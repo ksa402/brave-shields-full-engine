@@ -3,7 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.0] - 2026-12-19
+
+### Added
+- The extension can tell you when another ad blocker is on too. It's optional: the browser asks first, only names are read, and nothing is turned off.
+
+### Changed
+- Firefox: scriptlets now come only with the extension, as Mozilla requires, and Firefox asks for your consent before a report is sent.
 
 ### Fixed
 - After an update, tabs that were already open logged "Extension context invalidated" on the extension's error page at every click. Harmless, but gone.

@@ -1,6 +1,6 @@
 {
   "name": "brave-shields-full-engine",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Brave Shields as a browser extension, running Brave's real adblock-rust engine (WASM), lists and Shields logic",
   "scripts": {
     "build": "node tools/build.mjs",

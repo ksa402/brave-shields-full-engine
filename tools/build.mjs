@@ -273,9 +273,12 @@ function plainEdition (dir) {
   m.name = 'Shields (Brave engine)'
   m.description = 'An unofficial port of Brave Shields: Brave’s ad-block engine, lists and privacy features, with nothing added.'
   m.content_scripts = m.content_scripts.filter((c) => !c.js.some((f) => f.startsWith('twitch/')))
-  if (m.browser_specific_settings) m.browser_specific_settings.gecko.id = 'shields@ksa402.github.io'
+  if (m.browser_specific_settings) Object.assign(m.browser_specific_settings.gecko, { id: 'shields@ksa402.github.io', update_url: UPDATE_URL('brave') })
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
 }
+// Where a signed Firefox package looks for its next version
+const UPDATE_URL = (edition) => `https://raw.githubusercontent.com/ksa402/brave-shields-full-engine/main/firefox/updates-${edition}.json`
+
 // Firefox: the MV2 build plus firefox/compat.js in front of every script
 function firefoxPackage (dir) {
   copyFresh(ext, dir)
@@ -294,7 +297,7 @@ function firefoxPackage (dir) {
   delete m.author
   m.permissions = m.permissions.filter((p) => p !== 'contentSettings')
   for (const c of m.content_scripts) c.js.unshift('shared/compat.js')
-  m.browser_specific_settings = { gecko: { id: 'shields-plus@ksa402.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'] } } }
+  m.browser_specific_settings = { gecko: { id: 'shields-plus@ksa402.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'], optional: ['browsingActivity', 'technicalAndInteraction'] }, update_url: UPDATE_URL('plus') } }
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
 }
 console.log('> packages')

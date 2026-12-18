@@ -38,6 +38,12 @@ export function reportUrl ({ address, kind, settings, version, ua }) {
   return `${NEW_ISSUE}?${q}`
 }
 
+// Firefox 140+ has its own consent for data that leaves the browser. Older ones
+// and Chromium: the note above the button says what is sent.
+const CONSENT = { data_collection: ['browsingActivity', 'technicalAndInteraction'] }
+export const needsConsent = async () => typeof browser !== 'undefined' && 'data_collection' in await browser.permissions.getAll()
+export const askConsent = () => browser.permissions.request(CONSENT) // straight from the click
+
 export const canSend = (key = REPORT_KEY) => !!key
 
 // Throws when the report didn't get through
