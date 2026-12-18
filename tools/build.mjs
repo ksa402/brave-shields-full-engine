@@ -305,6 +305,11 @@ for (const name of packages) {
   copyFresh(dist('plus-' + name), dist('brave-' + name))
   plainEdition(dist('brave-' + name))
 }
+for (const name of packages) {
+  for (const edition of ['brave', 'plus']) {
+    fs.writeFileSync(path.join(dist(`${edition}-${name}`), 'shared', 'package.js'), `// Which download this is (written by tools/build.mjs)\nexport const PACKAGE = '${edition}-${name}'\n`)
+  }
+}
 console.log('  ' + packages.flatMap((n) => ['brave-' + n, 'plus-' + n]).join(', '))
 
 console.log('done')

@@ -446,7 +446,7 @@ export function convertFilterList (text, {
   domainChunkSize = 1000,
   maxRegex = 1000
 } = {}) {
-  text = preprocess(text).text
+  text = preprocess(text, true).text // only MV3 uses DNR rules
   const lines = text.split(/\r?\n/).map((l) => l.trim())
   const bad = new Set(lines.filter((l) => l[0] !== '!' && /[$,]badfilter(,|$)/.test(l)).map(canonical))
   let regexCount = 0

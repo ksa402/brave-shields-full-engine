@@ -1,5 +1,6 @@
 import { t, localize, send } from '../ui/i18n.js'
 import { PLUS } from '../shared/edition.js'
+import { cleanAddress, reportUrl } from './report.js'
 
 localize()
 const $ = (id) => document.getElementById(id)
@@ -21,6 +22,7 @@ function render () {
   $('notWeb').hidden = web
   $('content').hidden = !web
   document.querySelector('.main-toggle').hidden = !web
+  $('report').hidden = !web
   $('host').textContent = state.host || (tab.url ? new URL(tab.url).hostname || tab.url : '')
   $('shields').checked = s.shields
   document.body.classList.toggle('down', !s.shields)
@@ -40,7 +42,13 @@ function render () {
   const list = $('blockedList')
   list.replaceChildren(...state.blocked.slice().reverse().map((b) => {
     const li = document.createElement('li')
-    li.textContent = (b.kind === 'popups' ? '🗗 ' : '') + b.url
+    if (b.kind === 'popups') {
+      const open = document.createElement('a')
+      open.href = b.url
+      open.textContent = `🗗 ${t('openAnyway')}`
+      open.addEventListener('click', (e) => { e.preventDefault(); chrome.tabs.create({ url: b.url }) })
+      li.append(open, ' ' + b.url)
+    } else li.textContent = b.url
     li.title = b.url
     return li
   }))
@@ -76,6 +84,26 @@ $('countBtn').addEventListener('click', () => {
   const list = $('blockedList')
   list.hidden = !list.hidden
   $('countBtn').setAttribute('aria-expanded', String(!list.hidden))
+})
+$('report').addEventListener('click', (e) => {
+  e.preventDefault()
+  const form = $('reportForm')
+  form.hidden = !form.hidden
+  if (form.hidden) return
+  $('reportAddress').value = cleanAddress(state.url || tab.url)
+  form.scrollIntoView({ block: 'nearest' })
+  $('reportKind').focus()
+})
+$('reportForm').addEventListener('submit', (e) => {
+  e.preventDefault()
+  chrome.tabs.create({ url: reportUrl({ address: $('reportAddress').value, kind: $('reportKind').value, settings: state.settings, version: chrome.runtime.getManifest().version, ua: navigator.userAgent }) })
+  if (!forcedTab) window.close()
+})
+send({ type: 'getUpdate' }).then((u) => {
+  if (!u?.release) return
+  $('updateBanner').hidden = false
+  $('updateBanner').textContent = `${t('updateAvailable')}: v${u.release.version}`
+  $('updateBanner').addEventListener('click', (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#updates') }) })
 })
 $('openOptions').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage() })
 

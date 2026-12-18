@@ -16,6 +16,7 @@ import { QueryFilter } from './queryfilter.js'
 import { PatternSet, toURL } from './urlpattern.js'
 import { PopupBlocker } from './popups.js'
 import { applyControls } from './controls.js'
+import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { addNonce } from './csp.js'
@@ -434,7 +435,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return
     }
     case 'userGesture':
-      popups.recordGesture(tabId, { href: msg.href, target: msg.target, newTabIntent: msg.newTabIntent, interactive: msg.interactive })
+      popups.recordGesture(tabId, { href: msg.href, target: msg.target, newTabIntent: msg.newTabIntent, interactive: msg.interactive, browserUi: msg.browserUi })
       return
     case 'injectStylesheet':
       chrome.tabs.insertCSS(tabId, { code: msg.css, frameId: sender.frameId, cssOrigin: 'user', runAt: 'document_start', matchAboutBlank: true }, () => void chrome.runtime.lastError)
@@ -472,7 +473,7 @@ settings.onChange(async (e) => {
   for (const id of tabs.keys()) scheduleBadge(id)
 })
 chrome.contextMenus.onClicked.addListener(onMenu)
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') engine.onAlarm().then((c) => c && loadData()) })
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') { dailyCheck(); engine.onAlarm().then((c) => c && loadData()) } })
 
 ;(async () => {
   await settings.load()
@@ -480,6 +481,7 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') engine
   await loadData()
   applyControls(settings)
   createMenus()
+  afterUpdate()
   engine.maybeScheduleUpdate()
   // pick up tabs that were open before the extension started
   chrome.tabs.query({}, (all) => {

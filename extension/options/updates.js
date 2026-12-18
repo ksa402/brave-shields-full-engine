@@ -1,0 +1,70 @@
+// The "Updates" card on the settings page.
+import { t, send } from '../ui/i18n.js'
+import { RELEASES, canSelfUpdate, download, install, isOwnFolder, savedFolder, saveFolder, forgetFolder } from '../shared/updater.js'
+
+const $ = (id) => document.getElementById(id)
+let state = null
+let folder
+
+function render () {
+  const { release } = state
+  $('updateVersion').textContent = release
+    ? `${t('updateAvailable')}: v${release.version} (${t('updateYours')}: v${state.version})`
+    : `v${state.version}` + (state.checkedAt ? ` · ${t('updateLatest')}` : '')
+  $('updateChecked').textContent = state.checkedAt ? `${t('updateChecked')}: ${new Date(state.checkedAt).toLocaleString()}` : ''
+  const self = canSelfUpdate()
+  $('installUpdate').hidden = !release || !self
+  $('downloadUpdate').hidden = !release || self
+  $('updateNotes').hidden = !release
+  if (release) { $('updateNotes').href = release.page; $('downloadUpdate').href = release.url }
+  $('updateHelp').hidden = !release
+  $('updateHelp').textContent = !self ? t('updateManual') : folder ? '' : t('updatePick')
+}
+
+const say = (text) => { $('updateResult').textContent = text }
+
+async function chooseFolder () {
+  const dir = await showDirectoryPicker({ mode: 'readwrite', id: 'shields' })
+  if (!await isOwnFolder(dir)) throw new Error(t('updateWrongFolder'))
+  await saveFolder(dir)
+  return dir
+}
+
+async function update () {
+  $('installUpdate').disabled = true
+  try {
+    // Permission first: it needs the click, which a download would outlive
+    let dir = folder
+    if (dir) {
+      const ok = await dir.requestPermission({ mode: 'readwrite' }) === 'granted'
+      if (!ok) { say(t('updateDenied')); return }
+      // moved or deleted since last time
+      if (!await isOwnFolder(dir)) { await forgetFolder(); folder = undefined; render(); say(t('updateWrongFolder')); return }
+    } else dir = folder = await chooseFolder()
+    say(t('updateDownloading'))
+    const files = await download(state.release)
+    await install(dir, files, (n, all) => say(`${t('updateInstalling')} ${n}/${all}`))
+    await chrome.storage.local.set({ updatedTo: state.release.version })
+    say(t('updateReloading'))
+    chrome.runtime.reload()
+  } catch (e) {
+    say(e.name === 'AbortError' ? '' : `${t('updateFailed')}: ${e.message}`)
+  } finally { $('installUpdate').disabled = false }
+}
+
+$('checkUpdate').addEventListener('click', async () => {
+  say(t('updateChecking'))
+  state = await send({ type: 'checkUpdate' })
+  say(state.error ? `${t('updateCheckFailed')}: ${state.error}` : '')
+  render()
+})
+$('installUpdate').addEventListener('click', update)
+$('allReleases').href = RELEASES
+
+;(async () => {
+  folder = await savedFolder()
+  state = await send({ type: 'getUpdate' })
+  render()
+  if (location.hash === '#updated') say(`${t('updateDone')} v${state.version}`)
+  if (location.hash === '#updated' || location.hash === '#updates') $('updates').scrollIntoView()
+})()

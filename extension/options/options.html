@@ -19,6 +19,20 @@
     <span id="updateResult" class="muted"></span>
   </section>
 
+  <section class="card" id="updates">
+    <h2 data-i18n="updates"></h2>
+    <p id="updateVersion"></p>
+    <p id="updateHelp" class="muted" hidden></p>
+    <p id="updateChecked" class="muted"></p>
+    <button class="btn primary" id="installUpdate" data-i18n="installUpdate" hidden></button>
+    <a class="btn primary" id="downloadUpdate" data-i18n="downloadUpdate" hidden></a>
+    <button class="btn" id="checkUpdate" data-i18n="checkUpdate"></button>
+    <a class="link" id="updateNotes" target="_blank" rel="noreferrer" data-i18n="updateNotes" hidden></a>
+    <a class="link" id="allReleases" target="_blank" rel="noreferrer" data-i18n="allReleases"></a>
+    <p id="updateResult" class="muted" role="status"></p>
+    <div class="row"><span data-i18n="updateCheck"></span><label class="switch"><input type="checkbox" data-global="updateCheck"><span></span></label></div>
+  </section>
+
   <section class="card">
     <h2 data-i18n="defaultsTitle"></h2>
     <div class="row"><span data-i18n="adblock"></span>
@@ -120,5 +134,6 @@
   </section>
 </main>
 <script type="module" src="options.js"></script>
+<script type="module" src="updates.js"></script>
 </body>
 </html>

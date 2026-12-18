@@ -50,6 +50,9 @@
     const href = a && !overlay && /^https?:/.test(a.href) && a.getAttribute('href') !== '#' ? a.href : null
     chrome.runtime.sendMessage({
       type: 'userGesture',
+      // right click, menu key, dragging to the tab bar: what opens next was
+      // chosen in the browser's own interface, not by the page
+      browserUi: e.button === 2 || e.type === 'contextmenu' || e.type === 'dragstart',
       href,
       interactive: !overlay && isInteractive(e),
       target: a ? a.target || '' : '',
@@ -59,6 +62,8 @@
   if (/^https?:/.test(location.href)) {
     window.addEventListener('pointerdown', onGesture, true)
     window.addEventListener('mousedown', onGesture, true)
+    window.addEventListener('contextmenu', onGesture, true)
+    window.addEventListener('dragstart', onGesture, true)
     window.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') onGesture(e) }, true)
   }
 

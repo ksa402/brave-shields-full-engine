@@ -12,13 +12,15 @@
 //      5100   never upgrade local addresses
 //     10000   Shields down
 //
-// Dynamic rule ids: 1..999999 come from filter lists, 1000000+ from settings.
+// Dynamic rule ids: 1..999999 come from filter lists (blocking ones below
+// 500000), 1000000+ from settings (blocking ones from 2000000).
 import { convertFilterList, removeParamRules, isValidDnrDomain, ALL_RESOURCE_TYPES as ALL_TYPES } from './abp-to-dnr.js'
 import { LIST_PRIORITY } from './priorities.js'
 import { isTwitchHost, shouldBlockTwitchAds } from '../shared/twitch.js'
 
 const USER_PRIORITY = 200
 const SETTINGS_ID = 1000000
+const SETTINGS_BLOCK_ID = 1000000 // added to the id of rules that block
 const ALLOW_ID = 500000
 const RESERVED_FOR_SETTINGS = 1000
 
@@ -43,6 +45,9 @@ function domainsFromPatterns (patterns) {
   return [...out]
 }
 
+// Did this matched rule block something (or replace it with a stand-in)?
+export const isBlockingId = (id) => id < ALLOW_ID || id >= SETTINGS_ID + SETTINGS_BLOCK_ID
+
 const isUnsafe = (r) => r.action.type === 'redirect' || r.action.type === 'modifyHeaders'
 
 // Rules derived from settings. Pure, so it can be unit-tested.
@@ -51,7 +56,7 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
   const d = s.defaults
   const rules = []
   let id = SETTINGS_ID
-  const add = (priority, action, condition) => rules.push({ id: id++, priority, action, condition })
+  const add = (priority, action, condition) => rules.push({ id: (action.type === 'block' ? SETTINGS_BLOCK_ID : 0) + id++, priority, action, condition })
   const hosts = Object.keys(s.sites).filter(isValidDnrDomain).map((h) => [h, s.forHost(h)])
   const pick = (fn) => hosts.filter(([, e]) => fn(e)).map(([h]) => h)
   const up = (e) => e.shields
@@ -157,6 +162,16 @@ export function withinLimits (rules, { total, unsafe, regex }) {
     kept.push(r)
   }
   return { kept, dropped: rules.length - kept.length }
+}
+
+// Where the Twitch script runs: everywhere on twitch.tv except hosts that are
+// switched off, or only on hosts that are switched on.
+export function twitchMatches (settings, on) {
+  const hosts = Object.keys(settings.sites).filter(isTwitchHost)
+  const pattern = (h) => `*://${h}/*`
+  // a host without its own settings shows what the default is
+  if (on('default.twitch.tv')) return { matches: ['*://*.twitch.tv/*'], excludeMatches: hosts.filter((h) => !on(h)).map(pattern) }
+  return { matches: hosts.filter(on).map(pattern), excludeMatches: [] }
 }
 
 export class DnrManager {
@@ -283,14 +298,14 @@ export class DnrManager {
   async twitch () {
     const id = 'twitch-vaft'
     const on = (host) => shouldBlockTwitchAds(host, this.settings.forHost(host), this.settings.global)
-    const off = Object.keys(this.settings.sites).filter((h) => isTwitchHost(h) && !on(h))
+    const t = twitchMatches(this.settings, on)
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [id] })
     if (existing.length) await chrome.scripting.unregisterContentScripts({ ids: [id] })
-    if (!on('www.twitch.tv')) return
+    if (!t.matches.length) return
     await chrome.scripting.registerContentScripts([{
       id,
-      matches: ['*://*.twitch.tv/*'],
-      ...(off.length ? { excludeMatches: off.map((h) => `*://${h}/*`) } : {}),
+      matches: t.matches,
+      ...(t.excludeMatches.length ? { excludeMatches: t.excludeMatches } : {}),
       js: ['twitch/vaft.js'],
       world: 'MAIN',
       runAt: 'document_start',

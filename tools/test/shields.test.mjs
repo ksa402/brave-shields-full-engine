@@ -47,6 +47,7 @@ ok('regex rules: kept when RE2 can run them')
 // --- preprocessing
 assert.equal(evalCondition('env_chromium && !env_firefox'), true)
 assert.equal(evalCondition('(env_firefox || env_safari) && ext_ublock'), false)
+assert.deepEqual([evalCondition('env_mv3'), evalCondition('env_mv2'), evalCondition('!env_mv3', false), evalCondition('env_mv2', false)], [true, false, true, true])
 const p = preprocess('a\n!#if env_firefox\nff\n!#else\ncr\n!#endif\n!#include x.txt\nb')
 assert.deepEqual([p.text, p.includes], ['a\ncr\nb', ['x.txt']])
 assert.equal(looksLikeList('<!doctype html><title>404</title>'), false)
@@ -89,7 +90,16 @@ assert.deepEqual(c.rules.map((x) => [x.primaryPattern, x.secondaryPattern, x.set
   ['<all_urls>', '*://a.com/*', 'allow'], ['<all_urls>', '*://b.com/*', 'block'], ['*://b.com/*', undefined, 'block'], ['<all_urls>', '*://c.com/*', 'allow']])
 await make({ defaults: { scripts: true }, sites: { 'c.com': { shields: false } } })
 assert.deepEqual(scriptRules(settings).map((x) => x.setting), ['block', 'allow'])
+await make({ defaults: { cookies: 'all' }, sites: { 'www.shop.com': { cookies: 'cross-site' } } })
+assert.deepEqual(cookieRules(settings, () => 'shop.com').rules[1], { primaryPattern: '*://*.shop.com/*', secondaryPattern: '*://www.shop.com/*', setting: 'allow' })
 ok('cookie and script rules per site')
+const { twitchMatches, isBlockingId } = await imp('background/dnr.js')
+const tw = async (data) => { await make(data); return twitchMatches(settings, (h) => settings.forHost(h).shields) }
+assert.deepEqual(await tw({ sites: { 'www.twitch.tv': { shields: false } } }), { matches: ['*://*.twitch.tv/*'], excludeMatches: ['*://www.twitch.tv/*'] })
+assert.deepEqual(await tw({ defaults: { shields: false }, sites: { 'www.twitch.tv': { shields: true } } }), { matches: ['*://www.twitch.tv/*'], excludeMatches: [] })
+rules = await make({ defaults: { scripts3p: true } })
+assert.ok(rules.every((x) => isBlockingId(x.id) === (x.action.type === 'block')) && rules.some((x) => x.action.type === 'block'))
+ok('Twitch script per host; the counter knows which settings rules block')
 
 // --- CSP nonce
 const csp = (v) => addNonce([{ name: 'Content-Security-Policy', value: v }], 'N')?.[0].value ?? null
@@ -125,6 +135,64 @@ assert.ok(!googleCss('https://www.google.com/search?udm=50&q=x', { googleAi: tru
 // eslint-disable-next-line no-control-regex
 assert.ok(/^[\x00-\x7f]*$/.test(googleCss('https://www.google.com/search', G)) && !/overview|:contains|has-text/i.test(googleCss('https://www.google.com/search', G)))
 ok('Google clean-up: only on Google Search, never based on text')
+
+// --- updates
+const U = await imp('shared/updater.js')
+const { PACKAGE } = await imp('shared/package.js')
+assert.equal(PACKAGE, 'plus-chromium-mv3')
+assert.deepEqual([['0.6.0', '0.5.9'], ['v1.0.0', '0.9.9'], ['0.10.0', '0.9.0'], ['0.5.0', '0.5.0'], ['0.4.0', '0.5.0'], ['junk', '0.1.0']].map((x) => U.newer(...x)), [true, true, true, false, false, false])
+const zlib = await import('node:zlib'); const { createHash } = await import('node:crypto')
+function zip (files) { // [name, text, stored?]
+  const parts = []; const central = []; let at = 0
+  for (const [name, text, stored] of files) {
+    const n = Buffer.from(name); const raw = Buffer.from(text); const data = stored ? raw : zlib.deflateRawSync(raw)
+    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(stored ? 0 : 8, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26)
+    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(stored ? 0 : 8, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42)
+    parts.push(h, n, data); central.push(c, n); at += 30 + n.length + data.length
+  }
+  const cd = Buffer.concat(central); const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(at, 16)
+  return new Uint8Array(Buffer.concat([...parts, cd, e])).buffer
+}
+const good = [['manifest.json', '{"version":"9.0.0"}'], ['shared/package.js', "export const PACKAGE = 'plus-chromium-mv3'"], ['a/b.txt', 'hi', true]]
+assert.deepEqual([...(await U.unzip(zip(good))).keys()], ['manifest.json', 'shared/package.js', 'a/b.txt'])
+for (const bad of ['../x.js', '/etc/x', 'a/../../x', 'C:/x', 'a\\\\b']) await assert.rejects(U.unzip(zip([[bad, 'x']])), undefined, bad)
+const sha = (b) => createHash('sha256').update(Buffer.from(b)).digest('hex')
+const base = 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v9.0.0/'
+const rel = (o = {}) => ({ tag_name: 'v9.0.0', assets: [{ name: 'shields-plus-chromium-mv3.zip', digest: 'sha256:' + sha(zip(good)), browser_download_url: base + 'x.zip', ...o }] })
+assert.equal(U.pickRelease(rel()).version, '9.0.0')
+for (const o of [{ digest: null }, { name: 'shields-brave-chromium-mv3.zip' }, { browser_download_url: 'https://evil.example/x.zip' }]) assert.equal(U.pickRelease(rel(o)), null)
+assert.equal(U.pickRelease({ ...rel(), prerelease: true }), null)
+const realFetch = globalThis.fetch
+const serve = (buf) => { globalThis.fetch = async () => new Response(buf) }
+serve(zip(good)); assert.equal((await U.download(U.pickRelease(rel()))).size, 3)
+serve(zip([['manifest.json', '{"version":"9.0.0"}'], ['evil.js', 'x']])); await assert.rejects(U.download(U.pickRelease(rel())), /checksum/)
+for (const [files, why] of [[[['manifest.json', '{"version":"8.0.0"}'], good[1]], /wrong version/], [[good[0], ['shared/package.js', "'brave-firefox'"]], /another package/]]) {
+  serve(zip(files)); await assert.rejects(U.download(U.pickRelease(rel({ digest: 'sha256:' + sha(zip(files)) }))), why)
+}
+globalThis.fetch = realFetch
+// a folder in memory, with the File System Access methods the updater uses
+const writes = []
+const folderOf = (tree, at = '') => ({
+  getDirectoryHandle: async (n, o) => { if (!tree[n]) { if (!o?.create) throw new Error('no dir'); tree[n] = {} } return folderOf(tree[n], at + n + '/') },
+  getFileHandle: async (n, o) => { if (!(n in tree)) { if (!o?.create) throw new Error('no file'); tree[n] = new Uint8Array() } return { getFile: async () => new Blob([tree[n]]), createWritable: async () => { let d; return { write: async (x) => { d = x }, close: async () => { tree[n] = d; writes.push(at + n) } } } } }
+})
+const enc = (x) => new TextEncoder().encode(x)
+const disk = { 'manifest.json': enc('{"version":"0.5.0"}'), a: { 'b.txt': enc('hi') }, 'old.js': enc('1') }
+await U.install(folderOf(disk), await U.unzip(zip(good)))
+assert.deepEqual(writes, ['shared/package.js', 'manifest.json'])
+ok('updates: verified by checksum, right package, only changed files, manifest last')
+
+// --- reports
+const { cleanAddress, reportUrl, browserName } = await imp('popup/report.js')
+assert.equal(cleanAddress('https://user:pw@a.com/p/x?token=SECRET#me'), 'https://a.com/p/x')
+assert.equal(cleanAddress('chrome://settings/'), '')
+const ru = new URL(reportUrl({ address: 'https://a.com/p', kind: 'popup', settings: { shields: true, adblock: 'standard' }, version: '0.6.0', ua: 'Mozilla/5.0 Chrome/158.0.0.0 Safari/537.36 Edg/159.0.1' }))
+assert.equal(ru.origin + ru.pathname, 'https://github.com/ksa402/brave-shields-full-engine/issues/new')
+assert.deepEqual(['template', 'title', 'url', 'kind', 'package', 'browser'].map((k) => ru.searchParams.get(k)), ['site_breakage.yml', '[Site] a.com: Popup or popunder got through', 'https://a.com/p', 'Popup or popunder got through', 'plus-chromium-mv3 v0.6.0', 'Edge 159.0.1'])
+const form = fs.readFileSync(path.join(root, '.github/ISSUE_TEMPLATE/site_breakage.yml'), 'utf8')
+for (const k of ['url', 'kind', 'settings', 'package', 'browser']) assert.ok(form.includes('id: ' + k), k)
+assert.equal(browserName('Mozilla/5.0 (X11) Gecko/20100101 Firefox/162.0'), 'Firefox 162.0')
+ok('reports: query strings left out, every field exists in the issue form')
 
 // --- packaged scriptlets cover what Brave's engine asks for
 const wasm = await imp('engine/shields_engine.js')

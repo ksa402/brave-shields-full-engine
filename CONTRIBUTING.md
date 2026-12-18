@@ -31,5 +31,7 @@ The `brave` edition contains only what Brave Shields does. Anything else belongs
 
 ## Reporting a broken site
 
+The quickest way is **Report site** in the extension's panel, which fills in the form for you. Otherwise:
+
 Open a "Site breakage" issue with the URL, the Shields settings for that site, and whether the site also breaks in Brave itself.
 If it does, the fix belongs upstream in [brave/adblock-lists](https://github.com/brave/adblock-lists) or the relevant filter list.

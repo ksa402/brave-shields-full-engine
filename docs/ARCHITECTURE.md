@@ -72,6 +72,12 @@ Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `s
 
 `vendor/twitch-ad-solutions/vaft-ublock-origin.js` (MIT), unchanged, only on `twitch.tv`. MV3 registers it as a page-world content script; the others inject it with the other page scripts. Display ads around the player are hidden with CSS (`shared/twitch.js`).
 
+## Updates
+
+`background/updates.js` asks GitHub for the latest release once a day. `shared/updater.js` installs it from the settings page through the File System Access API, in this order: permission for the folder, proof that it's the extension's own folder (a file written there must be readable through the extension's address), download, SHA-256 against GitHub's `digest`, version and package name, then only the files that changed, with `manifest.json` last, then `runtime.reload()`.
+
+The release workflow must keep the file names `shields-<edition>-<package>.zip`.
+
 ## Messages
 
 Content scripts run inside web pages, so the background only accepts five message types from them (`FROM_PAGES` in `background/messages.js`). Everything that changes settings must come from the extension's own pages.

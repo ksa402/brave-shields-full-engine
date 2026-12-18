@@ -34,12 +34,18 @@ async function until (fn, ms = 10000) {
 // ------------------------------------------------------------ server ---
 const seen = [] // { scheme, host, url, headers }
 const page = (body, head = '') => `<!doctype html><title>t</title>${head}<body style="margin:0">${body}`
+const RELEASE = { body: Buffer.from('not the file that was announced') }
 function handler (scheme) {
   return (req, res) => {
     const host = req.headers.host.replace(/:\d+$/, '')
     const u = new URL(req.url, `${scheme}://${host}`)
     seen.push({ scheme, host, url: u.href, headers: req.headers })
     const send = (type, body, headers = {}) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers }); res.end(body) }
+    if (u.hostname === 'api.github.com') {
+      const name = `shields-${edition}-${pkg}.zip`
+      return send('application/json', JSON.stringify({ tag_name: 'v99.0.0', assets: [{ name, digest: 'sha256:' + '0'.repeat(64), browser_download_url: 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v99.0.0/' + name }] }))
+    }
+    if (u.pathname.endsWith('.zip')) return send('application/zip', RELEASE.body)
     if (u.pathname.endsWith('.js')) return send('text/javascript', `window.loaded=(window.loaded||[]);loaded.push(${JSON.stringify(host + u.pathname)})`)
     if (u.pathname === '/setcookie') return send('text/html', page('c'), { 'set-cookie': ['plain=1; SameSite=None; Secure; Path=/', 'chips=1; SameSite=None; Secure; Path=/; Partitioned'] })
     if (u.pathname === '/font.woff2') return send('font/woff2', 'x')
@@ -51,6 +57,7 @@ function handler (scheme) {
     if (u.pathname === '/frame') return send('text/html', page('<iframe src="https://embed.example/inner"></iframe>'))
     if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
+    if (u.pathname === '/signin') return send('text/html', page(`<div style="height:300px">x</div><script>document.addEventListener("click",()=>window.open(decodeURIComponent(${JSON.stringify(encodeURIComponent(u.searchParams.get('to')))})))</script>`))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
       const [ai, all, ask, dir] = { ar: ['\u0648\u0636\u0639 AI', '\u0627\u0644\u0643\u0644', '\u0623\u0633\u0626\u0644\u0629 \u0623\u062e\u0631\u0649', 'rtl'], ja: ['AI \u30e2\u30fc\u30c9', '\u3059\u3079\u3066', '\u95a2\u9023\u3059\u308b\u8cea\u554f', 'ltr'] }[u.searchParams.get('hl')] || ['AI Mode', 'All', 'People also ask', 'ltr']
@@ -287,6 +294,7 @@ try {
   if (plus) {
     await site('news.example', { scripts3p: true, frames3p: true, fonts: true })
     p = await open('https://news.example/ads'); check('optional: third-party scripts blocked', !hit('cdn.example').length)
+    if (!ff) check('... and counted', await until(async () => { const id = await ui.run('chrome.tabs.query({url: "https://news.example/ads"}).then((t) => t[0].id)'); return (await msg({ type: 'getTabState', tabId: id })).blocked.some((b) => b.url.includes('cdn.example')) }, 4000))
     await p.close(); p = await open('https://news.example/frame'); check('optional: third-party frames blocked', !hit('embed.example').length)
     await p.close(); p = await open('https://news.example/font'); check('optional: remote fonts blocked', !hit('font.woff2').length)
     await p.close(); await reset()
@@ -374,6 +382,14 @@ try {
     check('popunder from a click on empty space closed', await count() === before, await count() - before)
     await click(p, 100, 330); await sleep(1500)
     check('popunder from a link click closed, link followed', await count() === before && await p.run('location.pathname') === '/next', [await count() - before, await p.run('location.pathname')])
+    for (const [what, to] of [['Google sign-in', 'https://accounts.google.com/o/oauth2/v2/auth?client_id=1'], ['another sign-in service', 'https://sso.example/authorize?client_id=1&redirect_uri=2'], ['search results', 'https://www.google.com/search?q=selected']]) {
+      const q = await open('https://news.example/signin?to=' + encodeURIComponent(to))
+      const n = await count()
+      await click(q, 100, 100); await sleep(1500)
+      check(`${what} window is not closed`, await count() === n + 1, await count() - n)
+      for (const t of await pages()) if (t.url.startsWith(new URL(to).origin)) await (ff ? drv.closeContext(t.context) : cdp('Target.closeTarget', { targetId: t.targetId }))
+      await q.close()
+    }
   } else {
     check('popups are left to the browser, as in Brave', await count() === before + 1, await count() - before)
     for (const t of await pages()) if (/\/ad$/.test(t.url)) await (ff ? drv.closeContext?.(t.context) : cdp('Target.closeTarget', { targetId: t.targetId }))
@@ -408,6 +424,29 @@ try {
   await reset()
   check('backup restores settings', (await msg({ type: 'importSettings', data: backup })).ok && (await msg({ type: 'getOptions' })).global.customFilters.includes('promo-box'))
   await reset()
+  }
+
+  // ---- updates and reports
+  const before99 = await msg({ type: 'getUpdate' })
+  const found = await msg({ type: 'checkUpdate' })
+  check('new release found on GitHub, for this package', !before99.release && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
+  if (!ff) {
+    const o = await open(`chrome-extension://${id}/options/options.html#updates`)
+    check('settings page offers the update', await until(() => o.run('!document.getElementById("installUpdate").hidden')))
+    // a folder that isn't the extension's own must be refused and left alone
+    await o.run(`navigator.storage.getDirectory().then(async (d) => { const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: chrome.runtime.getManifest().name })); await w.close(); window.showDirectoryPicker = async () => d; document.getElementById('installUpdate').click() })`)
+    const names = 'navigator.storage.getDirectory().then(async (d) => { const n = []; for await (const k of d.keys()) n.push(k); return n.join() })'
+    check('wrong folder refused, nothing left in it', await until(() => o.run('/folder/.test(document.getElementById("updateResult").textContent)')) && await o.run(names) === 'manifest.json', await o.run('document.getElementById("updateResult").textContent'))
+    await o.close()
+    const q = await open('https://news.example/ads?secret=1')
+    const tid = await ui.run('chrome.tabs.query({}).then((t) => t.find((x) => x.url.includes("secret=1")).id)')
+    const pop = await open(`chrome-extension://${id}/popup/popup.html?tab=${tid}`)
+    check('panel shows the update', await until(() => pop.run('!document.getElementById("updateBanner").hidden')))
+    await pop.run('document.getElementById("report").click(); document.getElementById("reportKind").value = "ad"; document.getElementById("reportForm").requestSubmit(); 1')
+    const issue = await until(() => hit('/issues/new')[0]?.url)
+    const iu = issue && new URL(issue)
+    check('report opens a filled-in GitHub issue without the query string', iu?.hostname === 'github.com' && iu.searchParams.get('url') === 'https://news.example/ads' && iu.searchParams.get('package').startsWith(`${edition}-${pkg}`) && !issue.includes('secret'), issue)
+    await pop.close(); await q.close()
   }
 
   if (process.env.SHOTS && !ff) {

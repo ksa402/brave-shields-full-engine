@@ -12,12 +12,15 @@
 //   2. Link hijack: the user clicked a link to X, but a tab opened to another site
 //   3. Dead click: the user clicked empty space or an invisible overlay, and
 //      another site opened
+// Tabs opened from the browser's own menus, and sign-in and payment windows,
+// are never touched.
 // Popups from real buttons stay allowed (logins, payments, sharing) unless
 // listed; Aggressive mode blocks those too, except trusted login/payment sites.
 // Plus tab-under detection: the page opens the real content in a new tab and
 // sends the current tab to an ad.
 
 const GESTURE_WINDOW_MS = 1500
+const BROWSER_UI_WINDOW_MS = 60000 // a context menu can stay open for a while
 const TABUNDER_WINDOW_MS = 2500
 const CHAIN_WINDOW_MS = 10000 // how long a new tab's redirects are checked
 
@@ -98,6 +101,42 @@ const TRUSTED_POPUP_SITES = new Set([
   'auth0.com', 'yahoo.com', 'tiktok.com', 'instagram.com', 'reddit.com', 'spotify.com'
 ])
 
+// Some browsers and extensions offer to search for selected text. Popunders
+// don't lead to a search engine's results.
+export function isSearch (url) {
+  try {
+    const u = new URL(url)
+    return /^(www\.|search\.)?(google|bing|duckduckgo|brave|yandex|ecosia|startpage|qwant|yahoo|baidu)\.(com|org|[a-z]{2}|com?\.[a-z]{2})$/.test(u.hostname) &&
+      /^\/($|search|web|sp\/search|do\/|s$)/.test(u.pathname) && /[?&](q|p|query|text|wd)=/.test(u.search)
+  } catch { return false }
+}
+
+// Sign-in and payment windows, whatever was clicked to open them. Known
+// providers by address, everyone else by the parameters that OAuth, OpenID
+// Connect and SAML requests must carry.
+const SIGN_IN_HOSTS = /^(accounts\.google\.(com|org|[a-z]{2}|com?\.[a-z]{2})|accounts\.youtube\.com|appleid\.apple\.com|idmsa\.apple\.com|login\.(microsoftonline|live|microsoft|yahoo)\.com|login\.windows\.net|[\w-]+\.b2clogin\.com|([\w-]+\.)+(okta|oktapreview|auth0|onelogin)\.com|steamcommunity\.com|id\.twitch\.tv|accounts\.spotify\.com|oauth\.(telegram\.org|vk\.com)|id\.vk\.com|passport\.yandex\.(com|org|[a-z]{2}|com?\.[a-z]{2})|(checkout|hooks|connect)\.stripe\.com|([\w-]+\.)*paypal\.com|pay\.google\.com)$/
+const SIGN_IN_PATHS = [
+  [/(^|\.)facebook\.com$/, /^\/(v[\d.]+\/)?(dialog|login)/],
+  [/(^|\.)(twitter|x)\.com$/, /^\/(i\/)?(oauth|flow\/login|login)/],
+  [/^(www\.)?github\.com$/, /^\/(login|sessions)/],
+  [/^(www\.)?discord\.com$/, /^\/(api\/)?(oauth2|login)/],
+  [/(^|\.)linkedin\.com$/, /^\/(oauth|login|uas)/],
+  [/(^|\.)amazon\.(com|org|[a-z]{2}|com?\.[a-z]{2})$/, /^\/ap\//],
+  [/(^|\.)reddit\.com$/, /^\/(api\/v1\/authorize|login)/]
+]
+export function isSignIn (url) {
+  let u
+  try { u = new URL(url) } catch { return false }
+  if (u.protocol !== 'https:') return false
+  if (SIGN_IN_HOSTS.test(u.hostname)) return true
+  return SIGN_IN_PATHS.some(([h, path]) => h.test(u.hostname) && path.test(u.pathname))
+}
+export function looksLikeSignIn (url) {
+  let q
+  try { const u = new URL(url); if (u.protocol !== 'https:') return false; q = u.searchParams } catch { return false }
+  return (q.has('client_id') && (q.has('redirect_uri') || q.has('response_type'))) || q.has('SAMLRequest') || q.has('openid.mode') || (q.has('oauth_token') && !q.has('zoneid'))
+}
+
 export class PopupBlocker {
   // deps: { etld1, sameSite, settingsFor(host), tabUrl(tabId), isAdUrl(url, opener), onBlocked(tabId, url, reason), popupFilters() }
   constructor (deps) {
@@ -113,12 +152,14 @@ export class PopupBlocker {
 
   recentGesture (tabId) {
     const g = this.gestures.get(tabId)
-    return g && Date.now() - g.t < GESTURE_WINDOW_MS ? g : null
+    return g && Date.now() - g.t < (g.browserUi ? BROWSER_UI_WINDOW_MS : GESTURE_WINDOW_MS) ? g : null
   }
 
   // webNavigation.onCreatedNavigationTarget
   onCreated (details) {
     const { sourceTabId, tabId, url } = details
+    // "Search with Google", "Open link in new tab", a link dragged to the tab bar
+    if (this.recentGesture(sourceTabId)?.browserUi) return
     const openerUrl = this.d.tabUrl(sourceTabId)
     if (!openerUrl || !/^https?:/.test(openerUrl)) return
     const s = this.d.settingsFor(new URL(openerUrl).hostname)
@@ -149,6 +190,7 @@ export class PopupBlocker {
     if (!info) return
     const { openerUrl, gesture } = info
     const thirdParty = !this.d.sameSite(url, openerUrl)
+    if (isSignIn(url)) { this.pending.delete(tabId); return }
 
     // Later hops of a redirect chain: ad networks bounce through several domains
     if (info.hop++ > 0) {
@@ -169,11 +211,12 @@ export class PopupBlocker {
     }
 
     let reason = this.listed(url, openerUrl, thirdParty)
-    if (!reason && thirdParty && gesture) {
+    // (an unknown sign-in service still has to pass the lists above)
+    if (!reason && thirdParty && gesture && !looksLikeSignIn(url)) {
       // clicked a link to X, but a different site opened
       if (gesture.href) reason = 'hijack'
       // clicked empty space, or an invisible overlay
-      else if (!gesture.interactive) reason = 'dead-click'
+      else if (!gesture.interactive && !isSearch(url)) reason = 'dead-click'
       // clicked a button: only Aggressive mode blocks unlisted sites
       else if (info.aggressive && !TRUSTED_POPUP_SITES.has(this.d.etld1(url))) reason = 'aggressive'
     }

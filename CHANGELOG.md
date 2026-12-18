@@ -3,6 +3,24 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.6.0] - 2026-12-19
+
+### Added
+- **Report site** in the panel: opens a GitHub issue with the address, the site's Shields settings, the package and the browser filled in. Query strings are left out, and nothing is sent until you submit it on GitHub.
+- **Updates**: the extension looks for a new version once a day (can be turned off). In Chromium browsers it can install it with one click, after checking the download's SHA-256. Firefox gets a download link.
+
+### Fixed
+- Plus: "Search with Google" for selected text, and other tabs opened from the right-click menu or by dragging, could be closed as popups. Sign-in and payment windows are now allowed whatever was clicked to open them.
+
+- Plus, MV3: the blocked counter left out third-party scripts, frames and fonts. Turning Shields off on www.twitch.tv also turned off Twitch ad blocking in embedded players.
+- With "Block cookies: All" by default, setting one site to Cross-site still blocked cookies from its own subdomains.
+- MV3: filters that lists mark as MV3-only or MV2-only (`!#if env_mv3`) were chosen the wrong way round.
+
+### Changed
+- Plus: removed four optional lists that Brave's own catalog already has. URLhaus and uBlock Badware are part of its default list. AdGuard URL Tracking and uBlock Annoyances are there as "Tracking URL blocker" and "Annoying distractions blocker", and stay on if you had turned them on.
+- Plus: a blocked popup in the panel's list now has an **Open** link, in case it was one you wanted.
+- Download files no longer have the version in their name, so links to the latest version keep working.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added
@@ -77,7 +95,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
-[0.3.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.3.0
+[0.6.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.3.0

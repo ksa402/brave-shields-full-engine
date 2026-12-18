@@ -5,6 +5,8 @@
 // partitioned (CHIPS) cookies keep working, document.cookie and storage are
 // covered too, and everything is undone when the extension is removed.
 
+import { engine } from './engine.js'
+
 const ALL = '<all_urls>'
 const pat = (host) => `*://${host}/*`
 const call = (fn) => new Promise((resolve) => fn((r) => {
@@ -15,7 +17,7 @@ const call = (fn) => new Promise((resolve) => fn((r) => {
 
 // [{ primaryPattern, secondaryPattern?, setting }]. Pure, for the tests.
 // For cookies the primary pattern is the cookie's site, the secondary the page.
-export function cookieRules (settings) {
+export function cookieRules (settings, siteOf = (host) => host) {
   const mode = (s) => s.shields ? s.cookies : 'off'
   const base = mode(settings.defaults)
   const rules = []
@@ -27,7 +29,7 @@ export function cookieRules (settings) {
     if (m === 'off') rules.push({ primaryPattern: ALL, secondaryPattern: p, setting: 'allow' })
     if (m === 'cross-site') {
       if (base === 'off') rules.push({ primaryPattern: ALL, secondaryPattern: p, setting: 'block' })
-      rules.push({ primaryPattern: p, secondaryPattern: p, setting: 'allow' })
+      rules.push({ primaryPattern: `*://*.${siteOf(host)}/*`, secondaryPattern: p, setting: 'allow' })
     }
     if (m === 'all') rules.push({ primaryPattern: ALL, secondaryPattern: p, setting: 'block' }, { primaryPattern: p, setting: 'block' })
   }
@@ -62,7 +64,7 @@ async function apply (settings) {
   const cs = chrome.contentSettings
   const { network = {}, websites = {} } = chrome.privacy || {}
   if (cs) {
-    const cookies = cookieRules(settings)
+    const cookies = cookieRules(settings, (host) => /^[\d.]+$/.test(host) ? host : engine.etld1(`https://${host}/`) || host)
     await contentSetting(cs.cookies, cookies.rules)
     await privacy(websites.thirdPartyCookiesAllowed, cookies.blockThirdParty, false)
     await contentSetting(cs.javascript, scriptRules(settings))

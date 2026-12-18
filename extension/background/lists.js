@@ -5,24 +5,26 @@
 // privileged ("trusted") scriptlets.
 
 const AG = 'https://filters.adtidy.org/extension/ublock/filters/'
-const UBO = 'https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/'
 const list = (uuid, group, title, desc, url, home) => ({
   uuid, group, title, desc, langs: [], default_enabled: false, permission_mask: 0,
   sources: [{ url, support_url: home }]
 })
 const AG_HOME = 'https://github.com/AdguardTeam/AdguardFilters'
-const UBO_HOME = 'https://github.com/uBlockOrigin/uAssets'
+
+// Not here because Brave's catalog has them: URLhaus and uBO Badware (part of its
+// default list), uBO Annoyances ("Annoying distractions blocker") and AdGuard URL
+// Tracking ("Tracking URL blocker").
+export const MOVED_LISTS = {
+  'adguard-url': 'E2FA7D98-0BD5-493E-8AF4-950604ADE9CB',
+  'ubo-annoyances': '67E792D4-AE03-4D1A-9EDE-80E01C81F9B8'
+}
 
 export const EXTRA_LISTS = [
   list('adguard-base', 'adguard', 'AdGuard Base (without EasyList)', 'AdGuard’s own ad rules, on top of EasyList', AG + '2_without_easylist.txt', AG_HOME),
   list('adguard-tracking', 'adguard', 'AdGuard Tracking Protection', 'Counters, analytics and trackers', AG + '3.txt', AG_HOME),
-  list('adguard-url', 'adguard', 'AdGuard URL Tracking', 'Removes many more tracking parameters from links', AG + '17.txt', AG_HOME),
   list('adguard-social', 'adguard', 'AdGuard Social Media', 'Like and share buttons. May hide wanted widgets', AG + '4.txt', AG_HOME),
   list('adguard-annoyances', 'adguard', 'AdGuard Annoyances', 'Popups, chat widgets, app banners. May break some sites', AG + '14.txt', AG_HOME),
   list('adguard-dns', 'adguard', 'AdGuard DNS filter', 'The ad and tracker domains used by AdGuard DNS', 'https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt', 'https://github.com/AdguardTeam/AdGuardSDNSFilter'),
-  list('ubo-annoyances', 'ublock', 'uBlock filters – Other Annoyances', 'uBlock Origin’s annoyance rules', UBO + 'annoyances-others.txt', UBO_HOME),
-  list('ubo-badware', 'security', 'uBlock filters – Badware risks', 'Sites known for malware and scams', UBO + 'badware.txt', UBO_HOME),
-  list('urlhaus', 'security', 'Online Malicious URL Blocklist', 'Active malware addresses from URLhaus', 'https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-online.txt', 'https://gitlab.com/malware-filter/urlhaus-filter'),
   list('phishing', 'security', 'Phishing URL Blocklist', 'Known phishing sites', 'https://malware-filter.gitlab.io/malware-filter/phishing-filter.txt', 'https://gitlab.com/malware-filter/phishing-filter'),
   list('peter-lowe', 'other', 'Peter Lowe’s Ad and tracking server list', 'A small, well kept list of ad servers', 'https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=1&mimetype=plaintext', 'https://pgl.yoyo.org/adservers/')
 ]
@@ -40,9 +42,10 @@ export function validSubscriptionUrl (url) {
 // uBO / AdGuard directives. adblock-rust treats them as comments, which would
 // apply rules meant only for Firefox, Safari or AdGuard.
 export const FIREFOX = typeof browser !== 'undefined' && !!browser.runtime?.getBrowserInfo
-const TRUE_TOKENS = new Set(['true', 'env_mv2', 'ext_ublock', 'cap_user_stylesheet', ...(FIREFOX ? ['env_firefox', 'adguard_ext_firefox'] : ['env_chromium', 'adguard_ext_chromium'])])
+const TRUE_TOKENS = new Set(['true', 'ext_ublock', 'cap_user_stylesheet', ...(FIREFOX ? ['env_firefox', 'adguard_ext_firefox'] : ['env_chromium', 'adguard_ext_chromium'])])
+const runsMv3 = () => globalThis.chrome?.runtime?.getManifest?.().manifest_version === 3
 
-export function evalCondition (expr) {
+export function evalCondition (expr, mv3 = runsMv3()) {
   const tokens = expr.match(/&&|\|\||!|\(|\)|[\w.]+/g) || []
   let i = 0
   const or = () => { let v = and(); while (tokens[i] === '||') { i++; const r = and(); v = v || r } return v }
@@ -50,20 +53,22 @@ export function evalCondition (expr) {
   const not = () => {
     if (tokens[i] === '!') { i++; return !not() }
     if (tokens[i] === '(') { i++; const v = or(); i++; return v }
-    return TRUE_TOKENS.has(tokens[i++])
+    const token = tokens[i++]
+    if (token === 'env_mv3' || token === 'env_mv2') return (token === 'env_mv3') === mv3
+    return TRUE_TOKENS.has(token)
   }
   return or()
 }
 
 // Resolves !#if / !#else / !#endif and returns { text, includes }
-export function preprocess (text) {
+export function preprocess (text, mv3 = runsMv3()) {
   if (!text.includes('!#')) return { text, includes: [] }
   const out = []
   const includes = []
   const stack = []
   const active = () => stack.every(Boolean)
   for (const line of text.split(/\r?\n/)) {
-    if (line.startsWith('!#if ')) stack.push(evalCondition(line.slice(5)))
+    if (line.startsWith('!#if ')) stack.push(evalCondition(line.slice(5), mv3))
     else if (line.startsWith('!#else')) { if (stack.length) stack.push(!stack.pop()) } else if (line.startsWith('!#endif')) stack.pop()
     else if (!active()) continue
     else if (line.startsWith('!#include ')) includes.push(line.slice(10).trim())

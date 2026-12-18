@@ -1,0 +1,149 @@
+// Finding and installing new releases from GitHub.
+//
+// An extension loaded by hand isn't updated by the browser. Chromium lets an
+// extension page write to a folder the user picks, so after choosing the
+// extension's own folder once, an update is: download, verify, replace the files
+// that changed, reload. Nothing is written before all of these hold:
+//   * the download matches the SHA-256 that GitHub publishes for it
+//   * it is this edition and package, and the version that was announced
+//   * the chosen folder really is the one this extension runs from
+import { PACKAGE } from './package.js'
+
+const REPO = 'ksa402/brave-shields-full-engine'
+export const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
+export const RELEASES = `https://github.com/${REPO}/releases/latest`
+
+export function newer (a, b) {
+  const parse = (v) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number)
+  const [x, y] = [parse(a), parse(b)]
+  if (!x || !y) return false
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  return false
+}
+
+// GitHub's release JSON -> what we need, or null when it has no file for us
+export function pickRelease (release, pkg = PACKAGE) {
+  if (!release || release.draft || release.prerelease) return null
+  const version = String(release.tag_name || '').replace(/^v/, '')
+  const asset = (release.assets || []).find((a) => a.name === `shields-${pkg}.zip`)
+  const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest || '')?.[1]
+  const prefix = `https://github.com/${REPO}/releases/download/`
+  if (!asset || !sha256 || !asset.browser_download_url.startsWith(prefix)) return null
+  return { version, name: asset.name, url: asset.browser_download_url, sha256, page: `https://github.com/${REPO}/releases/tag/v${version}` }
+}
+
+// ---------------------------------------------------------------- zip ---
+// Just enough ZIP for our own release files: stored or deflated, no encryption.
+export async function unzip (buffer) {
+  const view = new DataView(buffer)
+  let end = buffer.byteLength - 22
+  while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--
+  if (end < 0) throw new Error('not a zip file')
+  const files = new Map()
+  let p = view.getUint32(end + 16, true)
+  for (let n = view.getUint16(end + 10, true); n > 0; n--) {
+    if (view.getUint32(p, true) !== 0x02014b50) throw new Error('damaged zip file')
+    const method = view.getUint16(p + 10, true)
+    const size = view.getUint32(p + 20, true)
+    const nameLen = view.getUint16(p + 28, true)
+    const name = new TextDecoder().decode(new Uint8Array(buffer, p + 46, nameLen))
+    const local = view.getUint32(p + 42, true)
+    p += 46 + nameLen + view.getUint16(p + 30, true) + view.getUint16(p + 32, true)
+    if (name.endsWith('/')) continue
+    if (!/^[\w.-]+(\/[\w.-]+)*$/.test(name) || name.split('/').some((s) => /^\.+$/.test(s))) throw new Error('unexpected file name: ' + name)
+    const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true)
+    const data = new Uint8Array(buffer, start, size)
+    if (method === 0) files.set(name, data)
+    else if (method === 8) files.set(name, new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()))
+    else throw new Error('unsupported compression')
+  }
+  return files
+}
+
+export async function download (release) {
+  const r = await fetch(release.url, { credentials: 'omit' })
+  if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`)
+  const buffer = await r.arrayBuffer()
+  const hash = [...new Uint8Array(await crypto.subtle.digest('SHA-256', buffer))].map((b) => b.toString(16).padStart(2, '0')).join('')
+  if (hash !== release.sha256) throw new Error('the download doesn’t match its checksum')
+  const files = await unzip(buffer)
+  const text = (name) => files.has(name) ? new TextDecoder().decode(files.get(name)) : ''
+  if (JSON.parse(text('manifest.json') || '{}').version !== release.version) throw new Error('the download has the wrong version')
+  if (!text('shared/package.js').includes(`'${PACKAGE}'`)) throw new Error('the download is for another package')
+  return files
+}
+
+// ------------------------------------------------------------- folder ---
+export const canSelfUpdate = () => typeof showDirectoryPicker === 'function'
+
+async function fileHandle (dir, name, create) {
+  const parts = name.split('/')
+  for (const part of parts.slice(0, -1)) dir = await dir.getDirectoryHandle(part, { create })
+  return dir.getFileHandle(parts.at(-1), { create })
+}
+async function write (dir, name, data) {
+  const w = await (await fileHandle(dir, name, true)).createWritable()
+  await w.write(data)
+  await w.close()
+}
+
+// Unpacked extensions are served live from disk: a file we just wrote can only
+// be read back through the extension's address if this is its folder.
+export async function isOwnFolder (dir) {
+  const name = 'update-check.txt'
+  const token = crypto.randomUUID()
+  try {
+    // look before touching anything
+    const manifest = JSON.parse(await (await (await dir.getFileHandle('manifest.json')).getFile()).text())
+    if (manifest.name !== chrome.runtime.getManifest().name) return false
+    await write(dir, name, token)
+    try {
+      const r = await fetch(chrome.runtime.getURL(name), { cache: 'no-store' })
+      return r.ok && await r.text() === token
+    } finally { await dir.removeEntry(name) }
+  } catch { return false }
+}
+
+const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
+
+// Replaces the files that differ. manifest.json goes last: until then a reload
+// still finds the old version number and the update is offered again.
+export async function install (dir, files, onProgress = () => {}) {
+  const changed = []
+  await Promise.all([...files].map(async ([name, data]) => {
+    try {
+      const old = new Uint8Array(await (await (await fileHandle(dir, name, false)).getFile()).arrayBuffer())
+      if (same(old, data)) return
+    } catch {}
+    if (name !== 'manifest.json') changed.push(name)
+  }))
+  let done = 0
+  const queue = [...changed]
+  const worker = async () => {
+    for (let name; (name = queue.shift());) {
+      await write(dir, name, files.get(name))
+      onProgress(++done, changed.length)
+    }
+  }
+  await Promise.all(Array.from({ length: 6 }, worker))
+  await write(dir, 'manifest.json', files.get('manifest.json'))
+  return changed.length + 1
+}
+
+// The chosen folder is remembered (directory handles can live in IndexedDB)
+function store (mode, fn) {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open('updater', 1)
+    open.onupgradeneeded = () => open.result.createObjectStore('kv')
+    open.onerror = () => reject(open.error)
+    open.onsuccess = () => {
+      const tx = open.result.transaction('kv', mode)
+      const r = fn(tx.objectStore('kv'))
+      tx.oncomplete = () => { open.result.close(); resolve(r.result) }
+      tx.onerror = () => { open.result.close(); reject(tx.error) }
+    }
+  })
+}
+export const savedFolder = () => store('readonly', (s) => s.get('folder')).catch(() => undefined)
+export const saveFolder = (dir) => store('readwrite', (s) => s.put(dir, 'folder'))
+export const forgetFolder = () => store('readwrite', (s) => s.delete('folder'))

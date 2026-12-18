@@ -24,32 +24,25 @@ Chrome · Edge · Opera · Vivaldi · other Chromium browsers · Firefox
 
 Brave Shields is built into the Brave browser, so you can't install it anywhere else. This project rebuilds it as an extension, with Brave's own [`adblock-rust`](https://github.com/brave/adblock-rust) engine (compiled to WebAssembly), Brave's filter lists, and ports of the Shields code in [`brave-core`](https://github.com/brave/brave-core).
 
-## Pick your download
+## Download
 
-There are two editions. Install one, not both.
+Click a button to download the latest version.
 
-| Edition | What it is |
-|---|---|
-| **`brave`** | Brave Shields, with nothing added. Only features Shields itself has. |
-| **`plus`** | The same, plus popunder blocking, Twitch ad blocking, and optional tools from other blockers. |
+| Your browser | Brave edition<br>only what Brave Shields does | Plus edition<br>with extras |
+|---|:---:|:---:|
+| **Chrome, Edge, Opera, Vivaldi**<br>and most other Chromium browsers | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.zip) |
+| **[Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium)**<br>Chromium browsers that still run Manifest V2 | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.zip) |
+| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-firefox.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-firefox.zip) |
 
-Each edition comes in three packages, split by what the browser supports:
-
-| Package | For | Network blocking |
-|---|---|---|
-| **`chromium-mv3`** | Chrome, Edge, Opera, Vivaldi and any other Chromium browser (128+) | Brave's lists converted to Chrome's built-in rules |
-| **`chromium-mv2`** | Chromium browsers that still run Manifest V2 extensions: [Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium) | Brave's engine checks every request live |
-| **`firefox`** | Firefox 128+ and browsers based on it | Brave's engine checks every request live |
-
-If your browser can run `chromium-mv2`, prefer it: it's the most precise. Otherwise use `chromium-mv3`.
+Install one edition, not both. Not sure which? **Brave** behaves like Shields does in the Brave browser. **Plus** adds popunder blocking, Twitch ad blocking and [optional tools](#what-it-can-do).
 
 ## Install
 
-Download the zip you picked from the [latest release](https://github.com/ksa402/brave-shields-full-engine/releases/latest) and turn off any other content blocker first.
+[Download](#download) the zip for your browser and turn off any other content blocker first.
 
 **Chromium browsers**
 
-1. Unzip it to a folder you'll keep.
+1. Unzip it to a folder you'll keep, for example in Documents. Folders inside `AppData` or `Program Files` work, but can't be updated with one click.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the folder that contains `manifest.json`.
 
@@ -61,6 +54,15 @@ The package isn't signed by Mozilla yet, so regular Firefox only loads it tempor
 2. Click **Load Temporary Add-on** and select the zip.
 
 Firefox Developer Edition, Nightly and ESR can install it permanently after you set `xpinstall.signatures.required` to `false` in `about:config`.
+
+## Updates
+
+The extension looks for a new version on GitHub once a day and shows it in its panel. You can turn that off in the settings.
+
+- **Chromium browsers:** press **Update now** in the settings. The first time, you choose the folder the extension is loaded from. After that it's one click, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced, and your settings are kept.
+- **Firefox:** it tells you about the new version and links to the download. Firefox doesn't let an extension replace its own files.
+
+Filter lists don't wait for this. They update on their own every 24 hours.
 
 ## What it can do
 
@@ -75,8 +77,9 @@ Firefox Developer Edition, Nightly and ESR can install it permanently after you 
 | Hide cookie notices and "get our app" banners | ✅ | ✅ |
 | Close popunders, the ad tabs that open when you click anywhere | — | ✅ |
 | Block Twitch ads | — | ✅ |
-| AdGuard, uBlock Origin and Peter Lowe lists | — | ⚪ |
-| Malware and phishing lists | — | ⚪ |
+| Block sites known for malware, with the URLhaus and uBlock rules in Brave's lists | ✅ | ✅ |
+| AdGuard and Peter Lowe lists | — | ⚪ |
+| A list of phishing sites | — | ⚪ |
 | **Privacy** | | |
 | Randomize your fingerprint: canvas, WebGL, audio, CPU count, language, screen | ✅ | ✅ |
 | Block cross-site cookies | ✅ | ✅ |
@@ -96,6 +99,8 @@ Firefox Developer Edition, Nightly and ESR can install it permanently after you 
 | Block any element by clicking it, and copy clean links, from the right-click menu | ✅ | ✅ |
 | Custom filters, filter lists by URL, and all of Brave's 60+ lists | ✅ | ✅ |
 | Lists and rules updated every 24 hours | ✅ | ✅ |
+| Report a site that breaks or shows ads, with the details filled in | ✅ | ✅ |
+| Get told about new versions, and update with one click (Chromium) | ✅ | ✅ |
 | Remove an element until the next reload | — | ✅ |
 | Ask sites for their English version | — | ⚪ |
 | Back up, restore and reset settings | — | ✅ |
@@ -106,7 +111,7 @@ The interface is in English and Arabic, following your browser.
 
 ### Notes on a few of these
 
-- **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
+- **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. Tabs you open from the browser's right-click menu, and sign-in and payment windows, are never touched. If it ever closes one you wanted, open it from the blocked list in the panel. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
 - **Google Search.** The options go by the page's structure, not its words, so they work in any language. They hide the AI answer on your side. Google may still generate it.
 - **Twitch** uses the [TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions) script.
 
@@ -119,6 +124,8 @@ The interface is in English and Arabic, following your browser.
 ## How it compares
 
 ### Packages
+
+`chromium-mv3` is the download for Chrome, Edge and most Chromium browsers. `chromium-mv2` is for those that still run Manifest V2.
 
 | | `chromium-mv2`, `firefox` | `chromium-mv3` |
 |---|---|---|
@@ -137,7 +144,7 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 | Packages | Chromium MV3, Chromium MV2, Firefox | Chromium MV3 |
 | Engine checks requests live | ✅ MV2 and Firefox | ❌ |
 | `adblock-rust` | 0.13.7, the revision current Brave uses | 0.12 |
-| Lists | Brave's catalog, plus optional AdGuard and uBO lists | EasyList, EasyPrivacy, uBO, Peter Lowe |
+| Lists | Brave's catalog, plus optional AdGuard lists | EasyList, EasyPrivacy, uBO, Peter Lowe |
 | List updates | Every 24 hours | With each build |
 | Farbling, debouncing, query filtering, HTTPS upgrades, GPC | ✅ | ❌ |
 | Popunder blocking | ✅ | ❌ |
@@ -161,7 +168,7 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
-- Not on the Chrome Web Store or Firefox Add-ons, so the extension itself doesn't update automatically.
+- Not on the Chrome Web Store or Firefox Add-ons, so a new version needs your click.
 
 ## Building
 

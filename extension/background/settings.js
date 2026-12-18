@@ -1,4 +1,4 @@
-import { validSubscriptionUrl } from './lists.js'
+import { validSubscriptionUrl, MOVED_LISTS } from './lists.js'
 import { PLUS } from '../shared/edition.js'
 
 // Shields settings: global defaults + per-site overrides, mirroring Brave's
@@ -40,6 +40,7 @@ export const GLOBAL_DEFAULTS = {
   googlePaa: false, //            Google Search: hide "People also ask"
   googleAiTab: false, //          Google Search: hide the AI Mode tab
   subscriptions: [], //           [{ url, title }] lists added by URL
+  updateCheck: true, //           Look for a new release on GitHub once a day
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
   customFilters: '', //           "Create custom filters"
   lastListUpdate: 0
@@ -74,6 +75,8 @@ class Settings {
     this.global = { ...GLOBAL_DEFAULTS, ...(s.global || {}) }
     this.defaults = { ...SITE_DEFAULTS, ...(s.defaults || {}) }
     this.sites = s.sites || {}
+    // lists that turned out to be in Brave's catalog under another name
+    for (const [old, now] of Object.entries(MOVED_LISTS)) if (this.global.lists[old]) this.global.lists = { [now]: true, ...this.global.lists, [old]: false }
   }
 
   save () {

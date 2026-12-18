@@ -2,6 +2,7 @@
 import { engine } from './engine.js'
 import { settings, SITE_DEFAULTS, GLOBAL_DEFAULTS } from './settings.js'
 import { validSubscriptionUrl } from './lists.js'
+import { checkForUpdate, updateState } from './updates.js'
 
 // Web pages run our content scripts; a compromised one must not be able to
 // change settings. Only these messages are accepted from content scripts.
@@ -57,6 +58,8 @@ const handlers = {
     await addCustomFilter(line)
     return { ok: true, line }
   },
+  getUpdate: updateState,
+  checkUpdate: checkForUpdate,
   getOptions: async () => ({
     global: settings.global,
     defaults: settings.defaults,

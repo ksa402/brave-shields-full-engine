@@ -2,21 +2,21 @@ name: Site breakage
 description: A site doesn't work, or an ad isn't blocked
 labels: [site-breakage]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        Easiest from the extension: click its icon on the site, then **Report site**. Issues are public, so leave out private addresses.
   - type: input
     id: url
     attributes:
       label: URL
     validations:
       required: true
-  - type: dropdown
+  - type: input
     id: kind
     attributes:
       label: What happens?
-      options:
-        - Site is broken
-        - Ad / tracker not blocked
-        - Cookie notice not hidden
-        - Other
+      placeholder: The site is broken / an ad isn't blocked / a popup got through
     validations:
       required: true
   - type: textarea
@@ -29,11 +29,11 @@ body:
     attributes:
       label: Does the same thing happen in Brave itself?
       options: [Yes, No, Not tested]
-  - type: dropdown
+  - type: input
     id: package
     attributes:
-      label: Which package?
-      options: [brave-chromium-mv3, brave-chromium-mv2, brave-firefox, plus-chromium-mv3, plus-chromium-mv2, plus-firefox]
+      label: Package and version
+      placeholder: plus-chromium-mv3 v0.6.0
     validations:
       required: true
   - type: input

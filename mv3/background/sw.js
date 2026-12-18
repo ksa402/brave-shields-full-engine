@@ -15,9 +15,10 @@ import { settings } from './settings.js'
 import { Debouncer } from './debounce.js'
 import { PatternSet, toURL } from './urlpattern.js'
 import { PopupBlocker } from './popups.js'
-import { DnrManager } from './dnr.js'
+import { DnrManager, isBlockingId } from './dnr.js'
 import { pageProtections } from '../shared/farbling.js'
 import { applyControls } from './controls.js'
+import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { SCRIPTLETS } from './scriptlets.js'
@@ -187,8 +188,7 @@ if (hasRuleDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener(async (info) => {
     await ensureReady()
     const { ruleId, rulesetId } = info.rule
-    // Block and redirect-to-stub rules have ids below 500000 in every ruleset
-    const isBlock = ruleId < 500000
+    const isBlock = isBlockingId(ruleId)
     if (!isBlock) return
     const tabId = info.request.tabId
     if (tabId >= 0) record(tabId, 'ads', info.request.url)
@@ -416,7 +416,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return
       }
       case 'userGesture':
-        popups.recordGesture(tabId, { href: msg.href, target: msg.target, newTabIntent: msg.newTabIntent, interactive: msg.interactive })
+        popups.recordGesture(tabId, { href: msg.href, target: msg.target, newTabIntent: msg.newTabIntent, interactive: msg.interactive, browserUi: msg.browserUi })
         reply(true)
         return
       case 'injectStylesheet':
@@ -486,6 +486,7 @@ chrome.contextMenus.onClicked.addListener(onMenu)
 chrome.alarms.onAlarm.addListener(async (a) => {
   if (a.name === 'update-lists') {
     await ensureReady()
+    await dailyCheck()
     if (await engine.onAlarm()) { await loadData(); await dnr.syncAll() }
   }
 })
@@ -495,6 +496,7 @@ async function onBoot () {
   await dnr.syncAll()
   await applyControls(settings)
   createMenus()
+  await afterUpdate()
   engine.maybeScheduleUpdate()
 }
 
