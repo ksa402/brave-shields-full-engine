@@ -23,6 +23,7 @@ import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
 import { xCss, xResources } from '../shared/x.js'
+import { Challenges, CHALLENGE_CONFIG } from '../shared/challenge.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -225,6 +226,7 @@ function primaryLanguage () {
   return l === base ? l : `${l},${base};q=0.9`
 }
 
+const challenges = new Challenges()
 chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
   if (!/^https?:/.test(d.url)) return
   const top = d.type === 'main_frame' ? d.url : topUrlFor(d)
@@ -246,7 +248,9 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
     }
   }
 
-  if (g.forceEnglish) {
+  if (challenges.keepsLanguage(d.url, top)) {
+    // the language stays as the browser sends it
+  } else if (g.forceEnglish) {
     for (const h of headers) if (h.name.toLowerCase() === 'accept-language') { h.value = 'en-US,en;q=0.9'; changed = true }
   } else if (g.reduceLanguage && s.fingerprinting !== 'off' && !webcompatExceptions(top).includes('language')) {
     for (const h of headers) {
@@ -265,8 +269,9 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
   if (!s.shields) return
   let headers = d.responseHeaders
   let changed = false
+  const challenge = challenges.onResponse(d)
 
-  if ((d.type === 'main_frame' || d.type === 'sub_frame') && s.adblock !== 'off' && engine.ready) {
+  if (!challenge && s.adblock !== 'off' && engine.ready) {
     const source = d.type === 'main_frame' ? d.url : top
     const csp = engine.shields.csp_directives(d.url, REQUEST_TYPES[d.type], source)
     if (csp) { headers.push({ name: 'Content-Security-Policy', value: csp }); changed = true }
@@ -274,7 +279,7 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
   // Strict CSPs block inline scripts, including our scriptlets and farbling
   const frame = `${d.tabId}:${d.frameId}`
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
-  const patched = addNonce(headers, nonce)
+  const patched = !challenge && addNonce(headers, nonce)
   if (patched) { headers = patched; changed = true; nonces.set(frame, nonce) } else nonces.delete(frame)
   // Firefox has no contentSettings API: block scripts through the page's CSP
   if (!chrome.contentSettings && s.scripts) { headers.push({ name: 'Content-Security-Policy', value: "script-src 'none'" }); changed = true }
@@ -337,12 +342,13 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
   }
 }
 
-async function frameConfig (tabId, frameId, frameUrl) {
+async function frameConfig (tabId, frameId, frameUrl, origin) {
   const t = tabs.get(tabId)
   const topUrl = (frameId === 0 ? frameUrl : t?.url) || frameUrl
   if (!/^https?:/.test(topUrl)) return null
   const s = settings.forHost(hostOf(topUrl))
   if (!s.shields) return { shields: false }
+  if (challenges.covers(tabId, frameId, frameUrl, origin)) return { ...CHALLENGE_CONFIG }
   const url = /^https?:/.test(frameUrl) ? frameUrl : topUrl
   const g = settings.global
   const exceptions = webcompatExceptions(topUrl)
@@ -357,7 +363,7 @@ async function frameConfig (tabId, frameId, frameUrl) {
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
     farbling: s.fingerprinting === 'off'
       ? null
-      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') },
+      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') && !challenges.keepsLanguage(url, topUrl) },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)
   }
 }
@@ -398,6 +404,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   const t = tabs.get(tabId)
   tabs.delete(tabId)
   upgraded.delete(tabId)
+  challenges.forget(tabId)
   for (const k of nonces.keys()) if (k.startsWith(tabId + ':')) nonces.delete(k)
   if (t && t.site && settings.forHost(t.host).forget) forgetSite(t.host, t.site, tabId)
 })
@@ -428,7 +435,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   if (shared) { shared.then(reply); return true }
   switch (msg.type) {
     case 'frameConfig':
-      frameConfig(tabId, sender.frameId, msg.url).then(reply)
+      frameConfig(tabId, sender.frameId, msg.url, sender.origin).then(reply)
       return true
     case 'hiddenClassIdSelectors': {
       if (!engine.ready) return reply(null)

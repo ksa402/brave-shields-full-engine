@@ -14,6 +14,7 @@
 //
 // Dynamic rule ids: 1..999999 come from filter lists (blocking ones below
 // 500000), 1000000+ from settings (blocking ones from 2000000).
+import { CHALLENGE_HOSTS } from '../shared/challenge.js'
 import { convertFilterList, removeParamRules, isValidDnrDomain, ALL_RESOURCE_TYPES as ALL_TYPES } from './abp-to-dnr.js'
 import { LIST_PRIORITY } from './priorities.js'
 import { isTwitchHost, shouldBlockTwitchAds } from '../shared/twitch.js'
@@ -110,18 +111,18 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
     })
   }
   const language = { type: 'modifyHeaders', requestHeaders: [{ header: 'Accept-Language', operation: 'set', value: acceptLanguage(g) }] }
-  if (g.forceEnglish) add(5000, language, { resourceTypes: ALL_TYPES })
+  if (g.forceEnglish) add(5000, language, { resourceTypes: ALL_TYPES, excludedRequestDomains: CHALLENGE_HOSTS })
   else if (g.reduceLanguage) {
     const fpOff = pick((e) => e.fingerprinting === 'off')
     if (d.fingerprinting !== 'off') {
       const skip = [...fpOff, ...langExceptions]
-      add(5000, language, { resourceTypes: ['main_frame'], ...some('excludedRequestDomains', skip) })
-      add(5000, language, { resourceTypes: ALL_TYPES.filter((t) => t !== 'main_frame'), ...some('excludedInitiatorDomains', skip) })
+      add(5000, language, { resourceTypes: ['main_frame'], excludedRequestDomains: [...skip, ...CHALLENGE_HOSTS] })
+      add(5000, language, { resourceTypes: ALL_TYPES.filter((t) => t !== 'main_frame'), excludedRequestDomains: CHALLENGE_HOSTS, ...some('excludedInitiatorDomains', skip) })
     } else {
       const on = pick((e) => up(e) && e.fingerprinting !== 'off').filter((h) => !langExceptions.includes(h))
       if (on.length) {
         add(5000, language, { resourceTypes: ['main_frame'], requestDomains: on })
-        add(5000, language, { resourceTypes: ALL_TYPES.filter((t) => t !== 'main_frame'), initiatorDomains: on })
+        add(5000, language, { resourceTypes: ALL_TYPES.filter((t) => t !== 'main_frame'), excludedRequestDomains: CHALLENGE_HOSTS, initiatorDomains: on })
       }
     }
   }

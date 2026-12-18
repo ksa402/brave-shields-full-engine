@@ -150,6 +150,19 @@ assert.deepEqual(xoff.hide_selectors, ['.other'])
 assert.ok(!xoff.injected_script.includes('promoted') && xoff.injected_script.includes(call('keep')))
 ok('X: promoted posts, and the switch lets them back')
 
+// --- Cloudflare checks
+const CF = await imp('shared/challenge.js')
+const answer = (tabId, frameId, url, value) => ({ tabId, frameId, url, responseHeaders: value ? [{ name: 'CF-Mitigated', value }] : [] })
+let told = ''
+const cf = new CF.Challenges((h) => { told = h })
+assert.ok(cf.onResponse(answer(1, 0, 'https://a.com/login', 'challenge')) && told === 'a.com')
+assert.ok(cf.covers(1, 0, 'https://a.com/login') && cf.covers(1, 5, 'about:blank') && !cf.covers(2, 0, 'https://a.com/'))
+assert.ok(!cf.onResponse(answer(1, 0, 'https://a.com/home')) && !cf.covers(1, 0, 'https://a.com/home') && cf.keepsLanguage('https://a.com/x', 'https://a.com/'))
+assert.ok(cf.covers(3, 4, 'https://challenges.cloudflare.com/x') && cf.covers(3, 5, 'about:blank', 'https://challenges.cloudflare.com') && !cf.covers(3, 0, 'https://b.com/'))
+for (const u of ['https://challenges.cloudflare.com.evil.example/', 'https://cloudflare.com/', 'https://xchallenges.cloudflare.com/', '']) assert.ok(!CF.isChallengeHost(u), u)
+assert.deepEqual([['en-US', 'en'], ['ar-SA', 'ar', 'en-US', 'en'], ['en-US'], ['ar']].map(CF.nativeAcceptLanguage), ['en-US,en;q=0.9', 'ar-SA,ar;q=0.9,en-US;q=0.8,en;q=0.7', 'en-US,en;q=0.9', 'ar'])
+ok('Cloudflare checks see the real browser, nothing else does')
+
 // --- updates
 const U = await imp('shared/updater.js')
 const { PACKAGE } = await imp('shared/package.js')

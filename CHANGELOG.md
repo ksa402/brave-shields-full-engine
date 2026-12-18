@@ -3,13 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-19
 
 ### Added
+- **Reports without an account**: "Report site" now sends the report from the panel, with room for details. It goes to the developer by email through Web3Forms, only when you press Send. Reporting on GitHub is still there.
 - Plus: a switch for ads on X / Twitter, on by default. Brave's lists already cut promoted posts out of the timeline. This also hides any that still get drawn, in every language, and lets you turn it off.
 - The panel says on X that promoted posts aren't part of the blocked counter.
 
 ### Fixed
+- Cloudflare's "verify you are human" checks could start over endlessly. They noticed that some values the extension randomizes didn't match the rest of the browser. The check's own pages and frames now see the browser unchanged, and the site behind it keeps its protections. MV3 needs the `webRequest` permission to recognise these pages (it only reads).
 - **Block element** drew its outline away from the element on sites that zoom or scale their whole page. The outline now also follows the element while you scroll.
 - Update messages on the settings page showed up next to the filter lists' button instead of under Updates.
 - `brave` edition: the report form offered "A popup got through", although that edition doesn't block popups.

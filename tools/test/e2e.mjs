@@ -33,6 +33,7 @@ async function until (fn, ms = 10000) {
 
 // ------------------------------------------------------------ server ---
 const seen = [] // { scheme, host, url, headers }
+const reports = [] // bodies sent to the report service
 const page = (body, head = '') => `<!doctype html><title>t</title>${head}<body style="margin:0">${body}`
 const RELEASE = { body: Buffer.from('not the file that was announced') }
 function handler (scheme) {
@@ -44,6 +45,11 @@ function handler (scheme) {
     if (u.hostname === 'api.github.com') {
       const name = `shields-${edition}-${pkg}.zip`
       return send('application/json', JSON.stringify({ tag_name: 'v99.0.0', assets: [{ name, digest: 'sha256:' + '0'.repeat(64), browser_download_url: 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v99.0.0/' + name }] }))
+    }
+    if (u.hostname === 'api.web3forms.com') {
+      let body = ''
+      req.on('data', (d) => { body += d }).on('end', () => { if (req.method === 'POST') reports.push(body); send('application/json', '{"success":true}', { 'access-control-allow-headers': '*' }) })
+      return
     }
     if (u.pathname.endsWith('.zip')) return send('application/zip', RELEASE.body)
     if (u.pathname.endsWith('.js')) return send('text/javascript', `window.loaded=(window.loaded||[]);loaded.push(${JSON.stringify(host + u.pathname)})`)
@@ -58,6 +64,12 @@ function handler (scheme) {
     if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
     if (u.pathname === '/signin') return send('text/html', page(`<div style="height:300px">x</div><script>document.addEventListener("click",()=>window.open(decodeURIComponent(${JSON.stringify(encodeURIComponent(u.searchParams.get('to')))})))</script>`))
+    if (u.hostname === 'challenges.cloudflare.com') return send('text/html', page(`<script>const look = (w) => ({ farbled: !!w.__shieldsFarbled, gpc: w.navigator.globalPrivacyControl === true, languages: w.navigator.languages.length, screen: w.screen.width === w.innerWidth })
+      addEventListener('load', () => { const f = document.body.appendChild(document.createElement('iframe')); setTimeout(() => parent.postMessage({ widget: look(window), blank: look(f.contentWindow) }, '*'), 600) })</script>`))
+    if (u.pathname === '/verify' || u.pathname === '/widget') {
+      const check = u.pathname === '/verify' && !u.searchParams.has('passed')
+      return send('text/html', page(`<script nonce="n">addEventListener('message', (e) => { if (e.data.widget) window.inside = e.data })</script><iframe src="https://challenges.cloudflare.com/turnstile" style="width:300px;height:65px"></iframe>`), check ? { 'cf-mitigated': 'challenge', 'content-security-policy': "script-src 'nonce-n'" } : {})
+    }
     if (u.pathname === '/zoomed') return send('text/html', page('<div class="promo-box" style="height:100px;width:200px;margin:40px 60px">ad</div><div style="height:3000px">', `<style>html{${u.searchParams.get('css')}}</style>`).replace('<!doctype html>', '<!doctype html><html dir="rtl">'))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
@@ -339,6 +351,24 @@ try {
     await reset()
   }
 
+  // ---- Cloudflare checks: the real browser inside the check, protections everywhere else
+  {
+    const own = (q) => q.run('({ farbled: !!window.__shieldsFarbled, gpc: navigator.globalPrivacyControl === true, languages: navigator.languages.length })')
+    const untouched = (v) => v && !v.farbled && !v.gpc && v.languages > 1 && !v.screen
+    const inside = (q) => until(() => q.run('window.inside'), 6000)
+    p = await open('https://shop.example/widget')
+    let seenInside = await inside(p); let outer = await own(p)
+    check('check inside a page: its frames see the real browser', untouched(seenInside?.widget) && untouched(seenInside?.blank), seenInside)
+    check('... and the page around it stays protected', outer.farbled && outer.gpc && outer.languages === 1, outer)
+    await p.close(); p = await open('https://shop.example/verify')
+    seenInside = await inside(p); outer = await own(p)
+    check('full-page check: nothing is changed or injected', untouched(outer) && untouched(seenInside?.widget), [outer, seenInside])
+    await p.close(); p = await open('https://shop.example/verify?passed')
+    outer = await until(async () => { const v = await own(p); return v.farbled && v }, 4000)
+    check('... protections are back once it is passed', outer?.farbled && outer.gpc && outer.languages > 1, outer)
+    await p.close()
+  }
+
   // ---- promoted posts on X
   {
     const shown = (q) => q.run(`['post', 'video', 'ad', 'ad-from'].filter((id) => document.getElementById(id)?.getClientRects().length).join()`)
@@ -489,9 +519,13 @@ try {
     const pop = await open(`chrome-extension://${id}/popup/popup.html?tab=${tid}`)
     check('panel shows the update', await until(() => pop.run('!document.getElementById("updateBanner").hidden')))
     await pop.run('document.getElementById("report").click(); document.getElementById("reportKind").value = "ad"; document.getElementById("reportForm").requestSubmit(); 1')
+    check('report is sent from the panel', await until(() => pop.run('/Sent/.test(document.getElementById("reportResult").textContent)')), await pop.run('document.getElementById("reportResult").textContent'))
+    const report = JSON.parse(reports[0] || '{}')
+    check('... with the address but not the query string', reports.length === 1 && report.address === 'https://news.example/ads' && report.package.startsWith(`${edition}-${pkg}`) && !reports[0].includes('secret'), reports)
+    await pop.run('document.getElementById("reportGithub").click(); 1')
     const issue = await until(() => hit('/issues/new')[0]?.url)
     const iu = issue && new URL(issue)
-    check('report opens a filled-in GitHub issue without the query string', iu?.hostname === 'github.com' && iu.searchParams.get('url') === 'https://news.example/ads' && iu.searchParams.get('package').startsWith(`${edition}-${pkg}`) && !issue.includes('secret'), issue)
+    check('the GitHub link opens a filled-in issue without the query string', iu?.hostname === 'github.com' && iu.searchParams.get('url') === 'https://news.example/ads' && iu.searchParams.get('package').startsWith(`${edition}-${pkg}`) && !issue.includes('secret'), issue)
     await pop.close(); await q.close()
   }
 

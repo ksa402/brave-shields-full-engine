@@ -26,6 +26,7 @@ import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
 import { xCss, xResources } from '../shared/x.js'
+import { Challenges, CHALLENGE_CONFIG, nativeAcceptLanguage } from '../shared/challenge.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -120,6 +121,7 @@ function ensureReady () {
     readyPromise = (async () => {
       await settings.load()
       await loadSessionSets()
+      await loadChallengeHosts()
       await engine.init()
       await dnr.init({ httpAllowed: () => httpAllowed })
       await loadData()
@@ -154,6 +156,29 @@ const popups = new PopupBlocker({
     console.log(`popup blocked (${reason}):`, url)
   }
 })
+
+// ------------------------------------------------- Cloudflare checks ---
+// Sites that showed a check get the browser's own Accept-Language again, so it
+// matches what their pages see. A session rule: gone when the browser closes.
+const CHALLENGE_RULE = 1
+const challenges = new Challenges(async () => {
+  const value = nativeAcceptLanguage(await chrome.i18n.getAcceptLanguages())
+  const domains = [...challenges.hosts]
+  const action = { type: 'modifyHeaders', requestHeaders: [{ header: 'Accept-Language', operation: 'set', value }] }
+  const rest = Object.values(chrome.declarativeNetRequest.ResourceType).filter((t) => t !== 'main_frame')
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds: [CHALLENGE_RULE, CHALLENGE_RULE + 1],
+    addRules: [
+      { id: CHALLENGE_RULE, priority: 5001, action, condition: { requestDomains: domains, resourceTypes: ['main_frame'] } },
+      { id: CHALLENGE_RULE + 1, priority: 5001, action, condition: { initiatorDomains: domains, resourceTypes: rest } }
+    ]
+  }).catch((e) => console.warn('Shields:', e))
+})
+async function loadChallengeHosts () {
+  const rule = (await chrome.declarativeNetRequest.getSessionRules()).find((r) => r.id === CHALLENGE_RULE)
+  for (const h of rule?.condition.requestDomains || []) challenges.hosts.add(h)
+}
+chrome.webRequest.onHeadersReceived.addListener((d) => { if (d.tabId >= 0) challenges.onResponse(d) }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders'])
 
 // ------------------------------------------------- stats & badge ---
 const ICON_ON = { 16: 'icons/on-16.png', 32: 'icons/on-32.png' }
@@ -309,12 +334,13 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
   }
 }
 
-async function frameConfig (tabId, frameId, frameUrl) {
+async function frameConfig (tabId, frameId, frameUrl, origin) {
   const t = tabs.get(tabId)
   const topUrl = (frameId === 0 ? frameUrl : t?.url) || frameUrl
   if (!/^https?:/.test(topUrl)) return null
   const s = settings.forHost(hostOf(topUrl))
   if (!s.shields) return { shields: false }
+  if (challenges.covers(tabId, frameId, frameUrl, origin)) return { ...CHALLENGE_CONFIG }
   const url = /^https?:/.test(frameUrl) ? frameUrl : topUrl
   const g = settings.global
   const exceptions = webcompatExceptions(topUrl)
@@ -330,7 +356,7 @@ async function frameConfig (tabId, frameId, frameUrl) {
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
     farbling: s.fingerprinting === 'off'
       ? null
-      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') },
+      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') && !challenges.keepsLanguage(url, topUrl) },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)
   }
 }
@@ -392,6 +418,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   await ensureReady()
   const t = tabs.get(tabId)
   tabs.delete(tabId)
+  challenges.forget(tabId)
   upgraded.delete(tabId)
   if (t && t.site && settings.forHost(t.host).forget) forgetSite(t.host, t.site, tabId)
 })
@@ -406,7 +433,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (shared) { reply(await shared); return }
     switch (msg.type) {
       case 'frameConfig': {
-        const cfg = await frameConfig(tabId, sender.frameId, msg.url)
+        const cfg = await frameConfig(tabId, sender.frameId, msg.url, sender.origin)
         if (cfg) runInPage(tabId, sender.frameId, sender.documentId, cfg)
         reply(cfg)
         return
