@@ -409,6 +409,26 @@ try {
   p = await open('https://news.example/unsafe'); check('referrer capped to the origin', hit('ref.png')[0]?.headers.referer === 'https://news.example/', hit('ref.png')[0]?.headers.referer); await p.close()
   p = await open('https://news.example/noref'); check('a site’s no-referrer policy is kept', hit('ref.png')[0] && !hit('ref.png')[0].headers.referer, hit('ref.png')[0]?.headers.referer); await p.close()
 
+  // ---- forget me when I close this site
+  {
+    const data = (q) => q.run('[/plain=1/.test(document.cookie), localStorage.getItem("me")].join()')
+    const leave = async (host) => { const q = await open(`https://${host}/setcookie`); await q.run('localStorage.setItem("me", "here")'); return q }
+    await msg({ type: 'setForget', site: 'www.shop.example', on: true })
+    check('forget: listed by site', (await msg({ type: 'getOptions' })).forgetSites.join() === 'shop.example')
+    const other = await leave('blog.example')
+    let q = await leave('shop.example')
+    await q.run('setTimeout(() => location.reload(), 50) && 1'); await sleep(800)
+    check('forget: reloading keeps you signed in', await until(async () => await data(q) === 'true,here'), await data(q))
+    await q.close(); await other.close(); await sleep(1500)
+    q = await open('https://shop.example/'); check('forget: closing the site clears it', await data(q) === 'false,', await data(q)); await q.close()
+    q = await open('https://blog.example/'); check('... and nothing else', await data(q) === 'true,here', await data(q)); await q.close()
+    await msg({ type: 'setForget', site: 'shop.example', on: false })
+    check('forget: removed from the list', !(await msg({ type: 'getOptions' })).forgetSites.length)
+    await (await leave('shop.example')).close(); await sleep(1500)
+    q = await open('https://shop.example/'); check('... and remembered again', await data(q) === 'true,here', await data(q)); await q.close()
+    await reset()
+  }
+
   // ---- cookies
   const cookieSent = async () => { const q = await open('https://news.example/cookies'); await q.close(); const q2 = await open('https://news.example/cookies'); await q2.close(); return hit('embed.example/setcookie')[0]?.headers.cookie || '' }
   let cookie

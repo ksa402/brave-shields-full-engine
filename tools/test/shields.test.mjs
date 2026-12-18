@@ -163,6 +163,46 @@ for (const u of ['https://challenges.cloudflare.com.evil.example/', 'https://clo
 assert.deepEqual([['en-US', 'en'], ['ar-SA', 'ar', 'en-US', 'en'], ['en-US'], ['ar']].map(CF.nativeAcceptLanguage), ['en-US,en;q=0.9', 'ar-SA,ar;q=0.9,en-US;q=0.8,en;q=0.7', 'en-US,en;q=0.9', 'ar'])
 ok('Cloudflare checks see the real browser, nothing else does')
 
+// --- telling Firefox from a Chromium that has `browser` too
+for (const f of fs.readdirSync(path.join(root, 'extension'), { recursive: true }).filter((f) => /^(background|content|options|popup|shared|ui)[\\/].*\.js$/.test(f) && !/firefox\.js$/.test(f))) assert.ok(!fs.readFileSync(path.join(root, 'extension', f), 'utf8').includes('typeof browser'), `${f}: use shared/firefox.js`)
+const isFirefox = async (b, n) => { globalThis.browser = b; try { return (await import(pathToFileURL(path.join(root, 'extension/shared/firefox.js')).href + '?' + n)).FIREFOX } finally { delete globalThis.browser } }
+assert.deepEqual([await isFirefox({ runtime: {} }, 1), await isFirefox({ runtime: { getBrowserInfo () {} } }, 2)], [false, true])
+ok('Chromium with a `browser` object is not taken for Firefox')
+
+// --- forget me when I close this site
+const { Forget, GRACE } = await imp('background/forget.js')
+async function forgetful (choices) {
+  let clock = 1e6; let tabs = []; let stored = {}; const cleared = []
+  const env = { now: () => clock, tabs: async () => tabs.map((t) => ({ next: '', ...t })), load: async () => JSON.parse(JSON.stringify(stored)), save: async (v) => { stored = JSON.parse(JSON.stringify(v)) }, wake () {}, clear: async (h) => { cleared.push(h) } }
+  const config = { sites: { ...choices }, async setSite (h, p) { if (p.forget) config.sites[h] = p; else delete config.sites[h] } }
+  const make = () => { const f = new Forget(config, env); f.etld1 = (u) => { const p = new URL(u).hostname.split('.'); return p.length > 1 ? p.slice(-2).join('.') : '' }; return f }
+  const w = { f: make(), cleared, config, wait: (ms) => { clock += ms }, restart () { w.f = make() },
+    async go (id, url) { tabs = [...tabs.filter((t) => t.id !== id), { id, url }]; await w.f.navigated(id, url) },
+    async close (id) { tabs = tabs.filter((t) => t.id !== id); await w.f.check({ closed: id }) }, quit () { tabs = []; w.restart() } }
+  return w
+}
+let fw = await forgetful({ 'a.com': { forget: true } })
+await fw.go(1, 'https://www.a.com/'); await fw.go(1, 'https://www.a.com/'); await fw.go(1, 'https://app.a.com/x'); fw.wait(1e6); await fw.f.check()
+assert.equal(fw.cleared.length, 0, 'reloads and other pages of the site keep it')
+await fw.go(2, 'https://a.com/'); await fw.close(1); assert.equal(fw.cleared.length, 0, 'another tab is still there')
+await fw.close(2); assert.deepEqual(fw.cleared, [['a.com', 'www.a.com', 'app.a.com']])
+fw = await forgetful({ 'a.com': { forget: true } })
+await fw.go(1, 'https://a.com/'); await fw.go(1, 'chrome://newtab/'); await fw.f.check(); assert.equal(fw.cleared.length, 0, 'not at once')
+fw.wait(GRACE); await fw.f.check(); assert.equal(fw.cleared.length, 1, 'left for good')
+fw = await forgetful({ 'a.com': { forget: true } })
+await fw.go(1, 'https://a.com/login'); await fw.go(1, 'https://accounts.google.com/o/oauth2/v2/auth?client_id=1'); await fw.go(5, 'https://z.com/'); fw.wait(1e6); fw.restart(); await fw.close(5)
+assert.equal(fw.cleared.length, 0, 'signing in, even after the worker restarted')
+await fw.go(1, 'https://a.com/done'); fw.wait(1e6); await fw.f.check(); assert.equal(fw.cleared.length, 0, 'signed in')
+await fw.go(1, 'https://accounts.google.com/'); fw.wait(1e6); await fw.close(1); assert.equal(fw.cleared.length, 1, 'gave up on signing in')
+fw = await forgetful({ 'a.com': { forget: true } })
+await fw.go(1, 'https://a.com/'); fw.quit(); await fw.f.start(); assert.equal(fw.cleared.length, 1, 'browser closed')
+fw = await forgetful({ 'www.a.com': { forget: true } })
+assert.deepEqual([fw.f.sites(), fw.f.has('https://shop.a.com/'), fw.f.has('https://b.com/')], [['a.com'], true, false])
+await fw.f.set('https://www.a.com/page', false); assert.deepEqual(fw.f.sites(), [])
+assert.deepEqual([(await fw.f.set('shop.b.com', true)).site, (await fw.f.set('not a site', true)).ok, (await fw.f.set('', true)).ok], ['b.com', false, false])
+await fw.go(1, 'https://c.com/'); await fw.close(1); assert.equal(fw.cleared.length, 0, 'sites that were not chosen are left alone')
+ok('forget me: only chosen sites, only once closed, never halfway through signing in')
+
 // --- updates
 const U = await imp('shared/updater.js')
 const { PACKAGE } = await imp('shared/package.js')

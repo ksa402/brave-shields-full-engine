@@ -18,6 +18,7 @@ import { PopupBlocker } from './popups.js'
 import { applyControls } from './controls.js'
 import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
+import { forget } from './forget.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
@@ -376,7 +377,6 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     const t = tabState(d.tabId)
     if (t.url !== d.url) Object.assign(t, { url: d.url, host: hostOf(d.url), site: etld1(d.url) })
     t.pendingUrl = null
-    maybeForgetPrevious(d.tabId, t)
   }
   const cfg = await frameConfig(d.tabId, d.frameId, d.url)
   if (!cfg) return
@@ -388,25 +388,11 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
   }, () => void chrome.runtime.lastError)
 })
 
-// ---------------------------------------- forget me when I close this site
-const FORGET_TYPES = { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true, webSQL: true }
-function forgetSite (host, site, exceptTabId) {
-  for (const [id, t] of tabs) if (id !== exceptTabId && t.site === site) return
-  const origins = [...new Set([host, site, 'www.' + site])].flatMap((h) => [`https://${h}`, `http://${h}`])
-  chrome.browsingData.remove({ origins }, FORGET_TYPES)
-}
-function maybeForgetPrevious (tabId, t) {
-  if (t.prevSite && t.prevSite !== t.site && settings.forHost(t.prevHost).forget) forgetSite(t.prevHost, t.prevSite, tabId)
-  t.prevSite = t.site
-  t.prevHost = t.host
-}
 chrome.tabs.onRemoved.addListener((tabId) => {
-  const t = tabs.get(tabId)
   tabs.delete(tabId)
   upgraded.delete(tabId)
   challenges.forget(tabId)
   for (const k of nonces.keys()) if (k.startsWith(tabId + ':')) nonces.delete(k)
-  if (t && t.site && settings.forHost(t.host).forget) forgetSite(t.host, t.site, tabId)
 })
 
 // ---------------------------------------- badge (blocked count, like the Shields icon)
@@ -453,7 +439,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
       return
     case 'getTabState': {
       const t = tabs.get(msg.tabId) || { url: '', host: '', stats: newStats(), blocked: [] }
-      reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: settings.forHost(t.host), engine: engine.status })
+      reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: { ...settings.forHost(t.host), forget: forget.has(t.url) }, engine: engine.status })
       return
     }
     case 'startPicker':
@@ -483,9 +469,15 @@ settings.onChange(async (e) => {
 chrome.contextMenus.onClicked.addListener(onMenu)
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') { dailyCheck(); engine.onAlarm().then((c) => c && loadData()) } })
 
+let loaded
+const ready = new Promise((resolve) => { loaded = resolve })
+forget.listen(etld1, () => ready)
+
 ;(async () => {
   await settings.load()
   await engine.init()
+  loaded()
+  forget.start()
   await loadData()
   applyControls(settings)
   createMenus()

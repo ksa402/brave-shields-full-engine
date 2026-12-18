@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.2] - 2026-12-19
+
+### Changed
+- **Forget me when I close this site** moved to the top of the panel, for the site you're on. The settings page lists the sites you chose, where you can add and remove them. The switch that forgot every site is gone; if you used it, add the sites you want.
+
+### Fixed
+- Forgetting a site could sign you out halfway through "Sign in with Google" and similar pages in the same tab. It now waits until you're done.
+- MV2: 0.8.1 stopped updating Brave's own scriptlets between releases in current Chromium browsers.
+- Forgetting a site now covers its subdomains, works after closing the whole browser, when the tab goes to a page that isn't a website, and in Firefox.
+
 ## [0.8.1] - 2026-12-19
 
 ### Added

@@ -87,7 +87,8 @@ Filter lists don't wait for this. They update on their own every 24 hours.
 | Upgrade connections to HTTPS | ✅ | ✅ |
 | Strip tracking parameters from links (`fbclid`, `gclid`, …) and skip tracking redirects | ✅ | ✅ |
 | Global Privacy Control, shorter referrers, no link-click pings, no Chrome ad APIs | ✅ | ✅ |
-| Block all scripts, or forget a site when you close it | ⚪ | ⚪ |
+| Block all scripts | ⚪ | ⚪ |
+| Forget the sites you choose when you close them: cookies and saved data are deleted | ⚪ | ⚪ |
 | Stop WebRTC from leaking your local IP address | — | ⚪ |
 | Block third-party scripts, third-party frames or remote fonts | — | ⚪ |
 | Block link preloading, notification prompts (Chromium) and CSP reports | — | ⚪ |
@@ -161,18 +162,16 @@ uBlock Origin is the more mature blocker, and much of what this project blocks c
 
 | | This project (Plus) | uBlock Origin |
 |---|---|---|
-| Regular Chrome | ✅ MV3 package | ❌ Removed from the Chrome Web Store in August 2026. [uBO Lite](https://github.com/uBlockOrigin/uBOL-home) is the MV3 version, with fewer features |
-| Firefox | ✅ | ✅ Works best there |
+| Randomized fingerprint (farbling) | ✅ | ❌ Not a goal of the project |
+| Cross-site cookie blocking, HTTPS upgrades, Global Privacy Control, Chrome's ad APIs off | ✅ Built in | Left to the browser |
+| Forget a site when you close it: cookies and saved data | ✅ For the sites you choose | ❌ |
+| Popunders | ✅ Judged by what you clicked, so sign-in and payment windows still open | By filters, or a switch that blocks every popup on a site |
+| Twitch video ads | ✅ Built in | By adding the TwitchAdSolutions script yourself |
+| Google Search: AI answers, "People also ask", AI Mode tab | ✅ A switch for each, in any language | An optional list for AI features |
+| Regular Chrome | ✅ MV3 package, lists updated daily | ❌ Removed from the Chrome Web Store in August 2026. [uBO Lite](https://github.com/uBlockOrigin/uBOL-home) replaces it there: very light, with built-in lists that update with the extension |
 | Live request log, for finding which rule did what | ❌ | ✅ |
 | Dynamic filtering, per site and per domain | Only switches for third-party scripts, frames and fonts | ✅ Full matrix |
-| Trackers hidden behind a site's own address (CNAME) | ❌ | ✅ Firefox |
-| Filtering a page's HTML before it loads | ❌ | ✅ Firefox |
-| Block or remove an element by clicking it | ✅ | ✅ |
-| Skip tracking redirects, strip tracking parameters | ✅ Brave's rules | ✅ Through filters |
-| Randomized fingerprint (farbling) | ✅ | ❌ Not a goal of the project |
-| Cross-site cookie blocking, HTTPS upgrades, Global Privacy Control | ✅ Built in | Left to the browser |
-| Popunders | By what you clicked, plus filters | By filters, or a switch that blocks every popup on a site |
-| Twitch video ads | ✅ Built in | By adding the TwitchAdSolutions script yourself |
+| Trackers hidden behind a site's own address (CNAME), filtering HTML before it loads | ❌ | ✅ In Firefox |
 | Track record | New, one maintainer | Over ten years, a large community, quick filter fixes |
 
 <details>

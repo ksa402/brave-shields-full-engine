@@ -1,3 +1,4 @@
+import { FIREFOX } from '../shared/firefox.js'
 import { PLUS } from '../shared/edition.js'
 
 // UI strings (Arabic / English), chosen from the browser language.
@@ -21,6 +22,7 @@ const STRINGS = {
     xNote: 'Promoted posts are removed from the timeline itself, so they aren’t part of this number.',
     updates: 'Updates', updateAvailable: 'New version', updateYours: 'you have', updateLatest: 'up to date', updateChecked: 'Last checked', checkUpdate: 'Check now', updateChecking: 'Checking…', updateCheckFailed: 'Couldn’t check',
     blockersTitle: 'Other ad blockers', blockersHint: 'It’s best to turn off any other ad blocker while you use this one. Two at once can break pages and slow them down.',
+    forgetTitle: 'Sites to forget', forgetHint: 'When you close one of these sites, its cookies and saved data are deleted, so you’re signed out. Reloading the page doesn’t do it. You can also turn this on from the panel while you’re on a site.', forgetAdd: 'Add', forgetNone: 'No sites yet.', forgetBad: 'That doesn’t look like a website address.',
     installUpdate: 'Update now', downloadUpdate: 'Download', updateNotes: 'What’s new', allReleases: 'All versions', updateCheck: 'Look for a new version once a day',
     updatePick: 'The first time, choose the folder this extension is loaded from (the one with manifest.json) and allow editing. Next time it’s one click, though the browser may ask you to allow editing again.',
     updateManual: 'Your browser doesn’t let an extension replace its own files. Download the new version and load it in place of this one.',
@@ -66,6 +68,7 @@ const STRINGS = {
     xNote: 'تُزال المنشورات الإعلانية من الصفحة نفسها، لذلك لا تدخل في هذا العدد.',
     updates: 'التحديثات', updateAvailable: 'إصدار جديد', updateYours: 'لديك', updateLatest: 'أحدث إصدار', updateChecked: 'آخر فحص', checkUpdate: 'افحص الآن', updateChecking: 'جاري الفحص…', updateCheckFailed: 'تعذّر الفحص',
     blockersTitle: 'موانع الإعلانات الأخرى', blockersHint: 'يُفضّل إيقاف أي مانع إعلانات آخر أثناء استخدام هذه الإضافة، فتشغيل اثنين معاً قد يعطّل الصفحات ويبطّئها.',
+    forgetTitle: 'مواقع تُنسى عند إغلاقها', forgetHint: 'عند إغلاق أحد هذه المواقع تُحذف ملفات الكوكيز وبياناته المحفوظة، فيتم تسجيل خروجك منه. تحديث الصفحة لا يفعل ذلك. يمكنك أيضاً تفعيله من لوحة الإضافة وأنت في الموقع.', forgetAdd: 'إضافة', forgetNone: 'لا توجد مواقع بعد.', forgetBad: 'هذا لا يبدو عنوان موقع.',
     installUpdate: 'حدّث الآن', downloadUpdate: 'تنزيل', updateNotes: 'ما الجديد', allReleases: 'كل الإصدارات', updateCheck: 'البحث عن إصدار جديد مرة كل يوم',
     updatePick: 'في المرة الأولى، اختر المجلد الذي حمّلت منه الإضافة (الذي فيه manifest.json) واسمح بالتعديل. في المرات القادمة تكفي ضغطة واحدة، وقد يطلب المتصفح السماح بالتعديل مرة أخرى.',
     updateManual: 'متصفحك لا يسمح للإضافة باستبدال ملفاتها. نزّل الإصدار الجديد وحمّله بدلاً من الحالي.',
@@ -119,7 +122,7 @@ export const t = (k) => STRINGS[lang][k] ?? STRINGS.en[k] ?? k
 export function localize (root = document) {
   // controls for features the plain edition doesn't have
   if (!PLUS) for (const el of root.querySelectorAll('[data-plus]')) el.remove()
-  if (typeof browser !== 'undefined' && browser.runtime?.getBrowserInfo) for (const el of root.querySelectorAll('[data-chromium]')) el.remove()
+  if (FIREFOX) for (const el of root.querySelectorAll('[data-chromium]')) el.remove()
   document.documentElement.lang = lang
   document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr'
   for (const el of root.querySelectorAll('[data-i18n]')) el.textContent = t(el.dataset.i18n)

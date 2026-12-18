@@ -1,3 +1,4 @@
+import { FIREFOX } from '../shared/firefox.js'
 // Optional filter lists from other blockers, list preprocessing and validation.
 //
 // Everything here is OFF by default: out of the box the extension uses exactly
@@ -41,7 +42,7 @@ export function validSubscriptionUrl (url) {
 // ------------------------------------------------------- preprocessing ---
 // uBO / AdGuard directives. adblock-rust treats them as comments, which would
 // apply rules meant only for Firefox, Safari or AdGuard.
-export const FIREFOX = typeof browser !== 'undefined' && !!browser.runtime?.getBrowserInfo
+export { FIREFOX }
 const TRUE_TOKENS = new Set(['true', 'ext_ublock', 'cap_user_stylesheet', ...(FIREFOX ? ['env_firefox', 'adguard_ext_firefox'] : ['env_chromium', 'adguard_ext_chromium'])])
 const runsMv3 = () => globalThis.chrome?.runtime?.getManifest?.().manifest_version === 3
 

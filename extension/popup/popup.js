@@ -83,7 +83,8 @@ for (const mode of PLUS ? ['pick', 'zap'] : ['pick']) {
   })
 }
 $('cookies').addEventListener('change', (e) => setSite({ cookies: e.target.value }))
-$('forget').addEventListener('change', (e) => setSite({ forget: e.target.checked }))
+// nothing on the page changes, so no reload
+$('forget').addEventListener('change', async (e) => { await send({ type: 'setForget', site: state.host, on: e.target.checked }); refresh() })
 $('countBtn').addEventListener('click', () => {
   const list = $('blockedList')
   list.hidden = !list.hidden

@@ -16,9 +16,9 @@ textarea { width: 100%; min-height: 160px; font: 12px/1.5 ui-monospace, Consolas
 .group { font-size: 12px; color: var(--muted); margin: 14px 0 2px; font-weight: 600; }
 .list > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .warn { color: #d9822b; }
-#addListForm { display: flex; gap: 8px; margin-top: 12px; }
-#addListUrl { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; }
+#addListForm, #forgetForm { display: flex; gap: 8px; margin-top: 12px; }
+#addListUrl, #forgetSite { flex: 1; min-width: 0; padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--fg); font: inherit; }
 a.btn { display: inline-block; text-decoration: none; }
 .link { color: var(--accent); margin-inline-start: 10px; }
 [hidden] { display: none !important; }
-#updateResult:empty, #appUpdateResult:empty { display: none; }
+#updateResult:empty, #forgetResult:empty, #appUpdateResult:empty { display: none; }

@@ -12,7 +12,7 @@ export const SITE_DEFAULTS = {
   scripts: false, //              Block scripts
   fingerprinting: 'standard', //  'standard' | 'off'                  (Block fingerprinting)
   cookies: 'cross-site', //       'all' | 'cross-site' | 'off'        (Block cookies)
-  forget: false, //               Forget me when I close this site
+  forget: false, //               Forget me when I close this site (per site only, see forget.js)
   popups: true, //                Block popups, popunders and tab-unders
   // Optional, off by default (uBlock Origin's "medium mode" style switches)
   scripts3p: false, //            Block scripts from other sites
@@ -74,7 +74,7 @@ class Settings {
   async load () {
     const s = await chrome.storage.local.get(['global', 'defaults', 'sites'])
     this.global = { ...GLOBAL_DEFAULTS, ...(s.global || {}) }
-    this.defaults = { ...SITE_DEFAULTS, ...(s.defaults || {}) }
+    this.defaults = { ...SITE_DEFAULTS, ...(s.defaults || {}), forget: false }
     this.sites = s.sites || {}
     // lists that turned out to be in Brave's catalog under another name
     for (const [old, now] of Object.entries(MOVED_LISTS)) if (this.global.lists[old]) this.global.lists = { [now]: true, ...this.global.lists, [old]: false }
@@ -99,7 +99,7 @@ class Settings {
   }
 
   async setDefaults (patch) {
-    Object.assign(this.defaults, patch)
+    Object.assign(this.defaults, patch, { forget: false }) // only ever per site
     await this.save()
     await this.emit({ type: 'defaults' })
   }
@@ -145,7 +145,7 @@ class Settings {
     global.subscriptions = (Array.isArray(g.subscriptions) ? g.subscriptions : [])
       .map((s) => ({ url: validSubscriptionUrl(s?.url), title: String(s?.title || '').slice(0, 200) })).filter((s) => s.url)
     this.global = global
-    this.defaults = { ...SITE_DEFAULTS, ...site(data.defaults) }
+    this.defaults = { ...SITE_DEFAULTS, ...site(data.defaults), forget: false }
     this.sites = Object.fromEntries(Object.entries(isObj(data.sites) ? data.sites : {})
       .filter(([h]) => /^[a-z0-9.-]+$/i.test(h)).map(([h, o]) => [h, site(o)]).filter(([, o]) => Object.keys(o).length))
     await this.save()

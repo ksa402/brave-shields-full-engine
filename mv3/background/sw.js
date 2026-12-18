@@ -20,6 +20,7 @@ import { pageProtections } from '../shared/farbling.js'
 import { applyControls } from './controls.js'
 import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
+import { forget } from './forget.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { SCRIPTLETS } from './scriptlets.js'
 import { scriptletCalls } from './scriptlet-calls.js'
@@ -368,7 +369,6 @@ chrome.webNavigation.onCommitted.addListener(async (d) => {
     const t = tabState(d.tabId)
     if (t.url !== d.url) Object.assign(t, { url: d.url, host: hostOf(d.url), site: etld1(d.url) })
     t.pendingUrl = null
-    maybeForgetPrevious(d.tabId, t)
     scheduleBadge(d.tabId)
   }
 
@@ -402,26 +402,13 @@ function runInPage (tabId, frameId, documentId, cfg) {
   for (const [key, calls] of scriptletCalls(script)) run(SCRIPTLETS[key], [calls, cfg.deAmp])
 }
 
-// ---------------------------------------- forget me when I close this site
-const FORGET_TYPES = { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true, webSQL: true }
-function forgetSite (host, site, exceptTabId) {
-  for (const [id, t] of tabs) if (id !== exceptTabId && t.site === site) return
-  const origins = [...new Set([host, site, 'www.' + site])].flatMap((h) => [`https://${h}`, `http://${h}`])
-  chrome.browsingData.remove({ origins }, FORGET_TYPES)
-}
-function maybeForgetPrevious (tabId, t) {
-  if (t.prevSite && t.prevSite !== t.site && settings.forHost(t.prevHost).forget) forgetSite(t.prevHost, t.prevSite, tabId)
-  t.prevSite = t.site
-  t.prevHost = t.host
-}
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await ensureReady()
-  const t = tabs.get(tabId)
   tabs.delete(tabId)
   challenges.forget(tabId)
   upgraded.delete(tabId)
-  if (t && t.site && settings.forHost(t.host).forget) forgetSite(t.host, t.site, tabId)
 })
+forget.listen(etld1, ensureReady)
 
 // ---------------------------------------- messages
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -470,7 +457,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
           }
         }
         t ||= { url: '', host: '', site: '', stats: newStats(), blocked: [] }
-        reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: settings.forHost(t.host), engine: engine.status })
+        reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: { ...settings.forHost(t.host), forget: forget.has(t?.url || '') }, engine: engine.status })
         return
       }
       case 'startPicker':
@@ -521,6 +508,7 @@ chrome.alarms.onAlarm.addListener(async (a) => {
 
 async function onBoot () {
   await ensureReady()
+  forget.start()
   await dnr.syncAll()
   await applyControls(settings)
   createMenus()

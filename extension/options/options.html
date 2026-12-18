@@ -61,7 +61,6 @@
         <option value="cross-site" data-i18n="cookiesCross"></option>
         <option value="off" data-i18n="disabled"></option>
       </select></div>
-    <div class="row"><span data-i18n="forget"></span><label class="switch"><input type="checkbox" data-default="forget"><span></span></label></div>
   </section>
 
   <section class="card">
@@ -116,6 +115,17 @@
     <textarea id="custom" spellcheck="false" dir="ltr"></textarea>
     <button class="btn primary" id="saveCustom" data-i18n="save"></button>
     <span id="customSaved" class="muted"></span>
+  </section>
+
+  <section class="card">
+    <h2 data-i18n="forgetTitle"></h2>
+    <p class="muted" data-i18n="forgetHint"></p>
+    <div id="forgetSites"></div>
+    <form id="forgetForm">
+      <input type="text" id="forgetSite" dir="ltr" placeholder="example.com" required>
+      <button class="btn" data-i18n="forgetAdd"></button>
+    </form>
+    <p id="forgetResult" class="muted" role="status"></p>
   </section>
 
   <section class="card">

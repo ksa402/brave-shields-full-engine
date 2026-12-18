@@ -1,5 +1,6 @@
 // "Report a site": sent from the panel through Web3Forms when the project has a
 // key for it, or as a filled-in GitHub issue the user reviews and submits there.
+import { FIREFOX } from '../shared/firefox.js'
 import { PACKAGE } from '../shared/package.js'
 import { REPORT_KEY } from '../shared/report-key.js'
 
@@ -41,7 +42,7 @@ export function reportUrl ({ address, kind, settings, version, ua }) {
 // Firefox 140+ has its own consent for data that leaves the browser. Older ones
 // and Chromium: the note above the button says what is sent.
 const CONSENT = { data_collection: ['browsingActivity', 'technicalAndInteraction'] }
-export const needsConsent = async () => typeof browser !== 'undefined' && 'data_collection' in await browser.permissions.getAll()
+export const needsConsent = async () => FIREFOX && 'data_collection' in await browser.permissions.getAll()
 export const askConsent = () => browser.permissions.request(CONSENT) // straight from the click
 
 export const canSend = (key = REPORT_KEY) => !!key

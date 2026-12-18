@@ -5,6 +5,7 @@
 //     (regional lists, cookie notices, custom filters, ...) to the additional one
 //   * the regional list for the browser language is enabled automatically
 //   * compiled engines are cached (like Brave's DAT cache) for fast startup
+import { FIREFOX } from '../shared/firefox.js'
 import init, { EngineBuilder, Shields, registrable_domain as wasmDomain, same_site as wasmSameSite } from '../engine/shields_engine.js'
 import { settings } from './settings.js'
 import { PopupFilters } from './popups.js'
@@ -236,7 +237,7 @@ class EngineManager {
     let changed = 0
     const version = chrome.runtime.getManifest().version
     await Promise.all(Object.entries(BRAVE_DATA).map(async ([name, f]) => {
-      if (f.mv2Only && (this.mode !== 'mv2' || typeof browser !== 'undefined')) return
+      if (f.mv2Only && (this.mode !== 'mv2' || FIREFOX)) return
       try {
         const r = await fetch(f.url, { cache: 'no-cache', credentials: 'omit' })
         if (!r.ok) throw new Error(`HTTP ${r.status}`)

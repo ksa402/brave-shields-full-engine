@@ -3,6 +3,7 @@ import { engine } from './engine.js'
 import { settings, SITE_DEFAULTS, GLOBAL_DEFAULTS } from './settings.js'
 import { validSubscriptionUrl } from './lists.js'
 import { checkForUpdate, updateState } from './updates.js'
+import { forget } from './forget.js'
 
 // Web pages run our content scripts; a compromised one must not be able to
 // change settings. Only these messages are accepted from content scripts.
@@ -28,6 +29,7 @@ async function addCustomFilter (line) {
 const handlers = {
   setSite: async (m) => { await settings.setSite(m.host, known(m.patch, SITE_DEFAULTS)); return settings.forHost(m.host) },
   setDefaults: async (m) => { await settings.setDefaults(known(m.patch, SITE_DEFAULTS)); return true },
+  setForget: (m) => forget.set(m.site, m.on),
   setGlobal: async (m) => { await settings.setGlobal(known(m.patch, GLOBAL_DEFAULTS)); return true },
   setList: async (m) => { await settings.setGlobal({ lists: { ...settings.global.lists, [m.uuid]: !!m.enabled } }); return true },
   resetAll: async () => { await settings.resetAll(); return true },
@@ -64,6 +66,7 @@ const handlers = {
     global: settings.global,
     defaults: settings.defaults,
     sites: settings.sites,
+    forgetSites: forget.sites(),
     engine: engine.status,
     lists: engine.catalog.map((e) => ({ uuid: e.uuid, group: e.group, title: e.title, desc: e.desc, langs: e.langs, hidden: !!e.hidden, enabled: engine.isEnabled(e), firstParty: !!e.first_party_protections }))
   })

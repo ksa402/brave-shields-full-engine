@@ -82,8 +82,34 @@ function listRow (l) {
     return row
 }
 
+function renderForget () {
+  if (!opts.forgetSites.length) { $('forgetSites').textContent = t('forgetNone'); return }
+  $('forgetSites').replaceChildren(...opts.forgetSites.map((site) => {
+    const row = document.createElement('div')
+    row.className = 'site-row'
+    const name = document.createElement('div')
+    name.textContent = site
+    const btn = document.createElement('button')
+    btn.className = 'btn'
+    btn.textContent = t('remove')
+    btn.addEventListener('click', async () => { await send({ type: 'setForget', site, on: false }); load() })
+    row.append(name, btn)
+    return row
+  }))
+}
+$('forgetSite').setAttribute('aria-label', t('forgetTitle'))
+$('forgetForm').addEventListener('submit', async (e) => {
+  e.preventDefault()
+  const r = await send({ type: 'setForget', site: $('forgetSite').value, on: true })
+  $('forgetResult').textContent = r.ok ? '' : t('forgetBad')
+  if (r.ok) $('forgetSite').value = ''
+  load()
+})
+
 function renderSites () {
-  const entries = Object.entries(opts.sites)
+  renderForget()
+  // forgotten sites have their own list above
+  const entries = Object.entries(opts.sites).map(([h, { forget, ...s }]) => [h, s]).filter(([, s]) => Object.keys(s).length)
   if (!entries.length) { $('sites').textContent = t('noSites'); return }
   $('sites').replaceChildren(...entries.map(([host, s]) => {
     const row = document.createElement('div')
