@@ -2,7 +2,6 @@ import { t, localize, send } from '../ui/i18n.js'
 import { PLUS } from '../shared/edition.js'
 import { cleanAddress, reportUrl, canSend, sendReport, needsConsent, askConsent } from './report.js'
 import { isXHost } from '../shared/x.js'
-import { canCheck, findBlockers, loadChoices, saveChoices, extensionsPage } from '../shared/blockers.js'
 
 localize()
 const $ = (id) => document.getElementById(id)
@@ -139,33 +138,6 @@ send({ type: 'getUpdate' }).then((u) => {
   $('updateBanner').textContent = `${t('updateAvailable')}: v${u.release.version}`
   $('updateBanner').addEventListener('click', (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#updates') }) })
 })
-// Another ad blocker running too? A hint until it's answered once; after the
-// user allowed the check, a warning that names it.
-async function showBlockers () {
-  const { tip, ignored } = await loadChoices()
-  let go, hide
-  if (await canCheck()) {
-    const found = (await findBlockers()).filter((b) => !ignored.includes(b.id))
-    if (!found.length) return
-    const page = extensionsPage(found[0].id)
-    $('blockersText').textContent = `${t('blockersFound')} ${found.map((b) => b.name).join(', ')}. ${t('blockersAdvice')}`
-    $('blockersGo').textContent = t('blockersOpen')
-    $('blockersGo').hidden = !page
-    go = page
-    hide = { ignored: [...ignored, ...found.map((b) => b.id)] }
-  } else {
-    if (!tip) return
-    $('blockersText').textContent = t('blockersTip')
-    $('blockersGo').textContent = t('blockersCheck')
-    // the permission question would close this panel: ask from the settings page
-    go = chrome.runtime.getURL('options/options.html#blockers')
-    hide = { tip: false }
-  }
-  $('blockersGo').addEventListener('click', () => chrome.tabs.create({ url: go }))
-  $('blockersHide').addEventListener('click', async () => { await saveChoices(hide); $('blockers').hidden = true })
-  $('blockers').hidden = false
-}
-showBlockers()
 $('openOptions').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage() })
 
 const pickTab = (cb) => forcedTab ? chrome.tabs.get(forcedTab, cb) : chrome.tabs.query({ active: true, currentWindow: true }, ([t]) => cb(t))

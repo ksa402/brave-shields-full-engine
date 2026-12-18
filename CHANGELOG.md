@@ -3,10 +3,10 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.8.0] - 2026-12-19
+## [0.8.1] - 2026-12-19
 
 ### Added
-- The extension can tell you when another ad blocker is on too. It's optional: the browser asks first, only names are read, and nothing is turned off.
+- A note in the settings: turn off any other ad blocker, since two at once can break pages.
 
 ### Changed
 - Firefox: scriptlets now come only with the extension, as Mozilla requires, and Firefox asks for your consent before a report is sent.

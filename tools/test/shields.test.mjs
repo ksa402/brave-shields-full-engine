@@ -163,15 +163,6 @@ for (const u of ['https://challenges.cloudflare.com.evil.example/', 'https://clo
 assert.deepEqual([['en-US', 'en'], ['ar-SA', 'ar', 'en-US', 'en'], ['en-US'], ['ar']].map(CF.nativeAcceptLanguage), ['en-US,en;q=0.9', 'ar-SA,ar;q=0.9,en-US;q=0.8,en;q=0.7', 'en-US,en;q=0.9', 'ar'])
 ok('Cloudflare checks see the real browser, nothing else does')
 
-// --- other ad blockers
-const { isBlocker } = await imp('shared/blockers.js')
-const other = (name, more) => isBlocker({ id: 'x', type: 'extension', enabled: true, name, ...more }, 'me')
-for (const n of ['uBlock Origin', 'uBlock Origin Lite', 'AdBlock \u2014 block ads across the web', 'Adblock Plus - free ad blocker', 'AdGuard AdBlocker', 'Ghostery Tracker & Ad Blocker', 'AdNauseam', 'AdBlocker Ultimate', 'Shields (Brave engine)']) assert.ok(other(n), n)
-for (const n of ['AdGuard VPN', 'Bitwarden', 'Dark Reader', 'Cookie AutoDelete', 'Read Blocks', 'Download Manager']) assert.ok(!other(n), n)
-assert.ok(!other('uBlock Origin', { enabled: false }) && !other('uBlock Origin', { type: 'theme' }) && !other('Shields Plus (Brave engine)', { id: 'me' }))
-for (const f of ['extension/manifest.json', 'mv3/manifest.template.json']) { const m = JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')); assert.ok(m.optional_permissions.includes('management') && !m.permissions.includes('management')) }
-ok('other ad blockers recognised, and the permission stays optional')
-
 // --- updates
 const U = await imp('shared/updater.js')
 const { PACKAGE } = await imp('shared/package.js')

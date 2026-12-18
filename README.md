@@ -102,7 +102,6 @@ Filter lists don't wait for this. They update on their own every 24 hours.
 | Lists and rules updated every 24 hours | ✅ | ✅ |
 | Report a site that breaks or shows ads, right from the panel and without an account | ✅ | ✅ |
 | Get told about new versions, and update with one click (Chromium) | ✅ | ✅ |
-| Warn you when another ad blocker is on too | ⚪ | ⚪ |
 | Remove an element until the next reload | — | ✅ |
 | Ask sites for their English version | — | ⚪ |
 | Back up, restore and reset settings | — | ✅ |
@@ -117,7 +116,6 @@ The interface is in English and Arabic, following your browser.
 - **Google Search.** The options go by the page's structure, not its words, so they work in any language. They hide the AI answer on your side. Google may still generate it.
 - **Reports** are sent only when you press Send, by email through [Web3Forms](https://web3forms.com/). They hold the address without its query string (you can edit it), your details, the site's Shields settings, and your extension and browser versions. You can report on GitHub instead.
 - **Cloudflare checks.** Pages and frames that verify you're human see your real browser, because randomized values can make them repeat forever. Cloudflare can read your fingerprint there. The site itself still can't.
-- **Other ad blockers.** If you allow it, the extension checks whether another blocker is on and tells you. It reads only the names of your extensions, on your device, and never turns one off.
 - **X / Twitter.** Promoted posts are taken out of the timeline itself, so they don't show up in the blocked counter.
 - **Twitch** uses the [TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions) script.
 
