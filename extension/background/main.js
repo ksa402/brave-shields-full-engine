@@ -15,6 +15,7 @@ import { Debouncer } from './debounce.js'
 import { QueryFilter } from './queryfilter.js'
 import { PatternSet, toURL } from './urlpattern.js'
 import { PopupBlocker } from './popups.js'
+import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -320,10 +321,13 @@ async function frameConfig (tabId, frameId, frameUrl) {
   const url = /^https?:/.test(frameUrl) ? frameUrl : topUrl
   const g = settings.global
   const exceptions = webcompatExceptions(topUrl)
+  const twitch = shouldBlockTwitchAds(hostOf(url), s, g)
   return {
     shields: true,
     gpc: g.gpc,
     deAmp: g.deAmp,
+    twitchAdblock: twitch,
+    twitchSdaCss: twitch ? TWITCH_SDA_CSS : '',
     farbling: s.fingerprinting === 'off'
       ? null
       : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !exceptions.includes('language') },

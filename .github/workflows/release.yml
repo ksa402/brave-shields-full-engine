@@ -32,12 +32,17 @@ jobs:
       - run: npm run build
       - run: npm test
 
-      - name: Package
+      - name: Package MV2 (Helium / MV2 browsers)
         run: |
-          cd extension
-          zip -r "../brave-shields-full-engine-${GITHUB_REF_NAME}.zip" .
+          (cd extension && zip -r "../brave-shields-full-engine-${GITHUB_REF_NAME}.zip" .)
+
+      - name: Package MV3 (Google Chrome / Edge / Chromium)
+        run: |
+          (cd dist/mv3 && zip -r "../../brave-shields-full-engine-chrome-mv3-${GITHUB_REF_NAME}.zip" .)
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: brave-shields-full-engine-*.zip
+          files: |
+            brave-shields-full-engine-${{ github.ref_name }}.zip
+            brave-shields-full-engine-chrome-mv3-${{ github.ref_name }}.zip
           generate_release_notes: true

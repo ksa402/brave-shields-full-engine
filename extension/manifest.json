@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Shields (Brave engine)",
   "short_name": "Shields",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Brave Shields for any Chromium browser: Brave's adblock-rust engine and filter lists, cosmetic filtering, debouncing, query filtering, HTTPS upgrades, cookie blocking and fingerprinting protection.",
   "minimum_chrome_version": "110",
   "background": {
@@ -40,6 +40,19 @@
     "alarms"
   ],
   "content_scripts": [
+    {
+      "matches": [
+        "http://*.twitch.tv/*",
+        "https://*.twitch.tv/*",
+        "http://twitch.tv/*",
+        "https://twitch.tv/*"
+      ],
+      "js": [
+        "twitch/vaft_mv2.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": true
+    },
     {
       "matches": [
         "http://*/*",

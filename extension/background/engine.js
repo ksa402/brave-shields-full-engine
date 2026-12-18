@@ -56,7 +56,8 @@ class EngineManager {
     this.shields = null
     this.catalog = []
     this.ready = false
-    this.status = { state: 'loading', builtAt: 0, lists: 0, error: null }
+    const mode = typeof chrome !== 'undefined' && chrome.runtime?.getManifest?.().manifest_version === 3 ? 'mv3' : 'mv2'
+    this.status = { state: 'loading', mode, builtAt: 0, lists: 0, error: null }
     this.listeners = []
     this.popupFilters = new PopupFilters()
   }
@@ -163,7 +164,7 @@ class EngineManager {
       if (this.shields) this.shields.free()
       this.shields = shields
       this.ready = true
-      this.status = { state: 'ready', builtAt: Date.now(), lists: lists.length, error: null }
+      this.status = { ...this.status, state: 'ready', builtAt: Date.now(), lists: lists.length, error: null }
     } catch (e) {
       console.error(e)
       this.status = { ...this.status, state: this.ready ? 'ready' : 'error', error: String(e) }

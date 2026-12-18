@@ -23,14 +23,31 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | `components/cosmetic_filters/browser/cosmetic_filters_resources.cc` | Procedural-actions script | `content/content.js` |
 | `components/cosmetic_filters/resources/data/content_cosmetic.ts`, `procedural_filters.ts` | Page-side observing script | **Vendored unchanged** in `vendor/brave-core/`, bundled into `content/cosmetic_bundle.js` |
 | `components/cosmetic_filters/common/scriptlet_constants.cc` | Scriptlet globals | `scriptletGlobals()` in `content/content.js` |
-| `third_party/blink/renderer/core/farbling/brave_session_cache.cc` | Canvas pixel perturbation, random strings, farbled integers | `pageProtections()` in `content/content.js` |
-| `third_party/blink/renderer/platform/brave_audio_farbling_helper.cc` | Audio farbling | `pageProtections()` in `content/content.js` |
+| `third_party/blink/renderer/core/farbling/brave_session_cache.cc` | Canvas pixel perturbation, random strings, farbled integers | `pageProtections()` in `shared/farbling.js` |
+| `third_party/blink/renderer/platform/brave_audio_farbling_helper.cc` | Audio farbling | `pageProtections()` in `shared/farbling.js` |
 | Brave farbling service | Per-session, per-site token | `farblingToken()` in `background/main.js` |
 | Shields panel, brave://settings/shields | UI | `popup/`, `options/` |
 
 ## Popup blocking (not in Brave)
 
 `background/popups.js`. `content.js` reports each trusted `pointerdown`/`mousedown`/Enter with the link under it and whether the target is interactive. When `webNavigation.onCreatedNavigationTarget` reports a new tab, the blocker compares where the user meant to go with where the tab went, and keeps checking the tab's redirects for 10 seconds.
+
+## Twitch ad blocking (not in Brave)
+
+`vendor/twitch-ad-solutions/vaft-ublock-origin.js` (MIT) + `extension/shared/twitch.js`. `tools/build.mjs` strips the uBO resource header and generates:
+
+- `twitch/vaft.js`: registered dynamically via `chrome.scripting.registerContentScripts` in `world: 'MAIN'` at `document_start` on `*://*.twitch.tv/*` in MV3.
+- `twitch/vaft_mv2.js`: loaded only on `*://*.twitch.tv/*` in MV2 and injected by `content.js` when `twitchAdblock` and Shields/Adblock are enabled.
+
+Stream Display Ads (L-bar / lower-third banners) are hidden via user-origin CSS (`TWITCH_SDA_CSS`), pinning the player back to 100% size.
+
+## Chrome Manifest V3 build (`dist/mv3/`)
+
+Built from the same codebase by `tools/build.mjs`:
+
+- **Network blocking (`background/abp-to-dnr.js`, `mv3/background/dnr.js`):** Brave's bundled lists are converted at build time into 12 static DNR rulesets. Pure domain rules (`||domain^`) with identical conditions are merged into `requestDomains` chunks (1,000 domains per rule), compressing ~130k Standard rules into ~24k DNR rules (inside Chrome's 30k guaranteed static quota) and ~245k Aggressive rules into ~41k rules. Lists with `first_party_protections` emit separate `thirdParty` (`_std`) and `firstParty` (`_1p`) rulesets so Standard vs Aggressive behaves like Brave. Referenced `$redirect` targets are extracted from `resources.json` into `dist/mv3/redirects/`. Custom filters and any non-bundled catalog lists enabled by the user are compiled into dynamic DNR rules (IDs `1..19999`).
+- **Privacy & overrides (`dnr.js`):** Query filtering (`query-filter.json`), `Sec-GPC`, `Referrer-Policy`, reduced `Accept-Language`, cookie stripping, HTTPS upgrades (`upgradeScheme` with Brave's exception list), and per-site Shields/Adblock OFF (`allowAllRequests`, priority `90000`/`100000`) are managed as atomic dynamic DNR rules (IDs `20000..24999`).
+- **Service Worker (`mv3/background/sw.js`):** Restores Brave's real `adblock-rust` WASM engine from IndexedDB in ~25 ms for cosmetic filtering, procedural filters, domain-block interstitials and popup URL checks. Persists the farbling session key and session HTTP/domain allowances in `chrome.storage.session` across service worker restarts. Injects `pageProtections` natively into `world: 'MAIN'` via `chrome.scripting.executeScript` (bypassing page CSP) and user stylesheets via `chrome.scripting.insertCSS({ origin: 'USER' })`.
 
 ## Request flow
 

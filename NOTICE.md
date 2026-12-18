@@ -12,6 +12,7 @@ It is an independent project and is not affiliated with or endorsed by Brave Sof
 | adblock-rust | https://github.com/brave/adblock-rust (rev `9e7edab16beed5069557f75aad530205e16d0867`) | MPL-2.0 | Cargo dependency, unmodified, compiled to WASM |
 | `content_cosmetic.ts`, `procedural_filters.ts` | https://github.com/brave/brave-core `components/cosmetic_filters/resources/data/` | MPL-2.0, © The Brave Authors | Copied unchanged into `vendor/brave-core/` |
 | Shields logic (engine wrapper, cosmetic handler, debounce, query filter, farbling) | https://github.com/brave/brave-core | MPL-2.0, © The Brave Authors | Ported to Rust/JavaScript; each file names its source |
+| `vaft-ublock-origin.js` (Twitch ad blocking) | https://github.com/ryanbr/TwitchAdSolutions (fork of https://github.com/pixeltris/TwitchAdSolutions) | MIT, © TwitchAdSolutions Contributors | Vendored unchanged in `vendor/twitch-ad-solutions/` with `LICENSE` |
 
 ## Bundled data (`extension/data/`)
 

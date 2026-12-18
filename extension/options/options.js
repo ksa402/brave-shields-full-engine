@@ -9,8 +9,9 @@ function fmtTime (ts) { return ts ? new Date(ts).toLocaleString() : t('never') }
 async function load () {
   opts = await send({ type: 'getOptions' })
   const e = opts.engine
+  const engineName = e.mode === 'mv3' ? 'brave/adblock-rust (WASM) + Chrome DNR' : 'brave/adblock-rust (WASM)'
   $('engineStatus').textContent = e.state === 'ready'
-    ? `brave/adblock-rust (WASM) · ${e.lists} ${t('listsEnabled')} · ${t('builtAt')}: ${fmtTime(e.builtAt)}`
+    ? `${engineName} · ${e.lists} ${t('listsEnabled')} · ${t('builtAt')}: ${fmtTime(e.builtAt)}`
     : e.state === 'error' ? `${t('engineError')}: ${e.error}` : t('engineLoading')
   $('lastUpdate').textContent = fmtTime(opts.global.lastListUpdate)
 

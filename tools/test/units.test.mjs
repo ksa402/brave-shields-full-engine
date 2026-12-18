@@ -26,8 +26,8 @@ assert.equal(q.maybeApply({ url: 'https://shop.com/item?id=5&fbclid=abc', method
 assert.equal(q.maybeApply({ url: 'https://shop.com/item?fbclid=abc', method: 'GET' }), 'https://shop.com/item'); ok('query filter typed URL')
 assert.equal(q.maybeApply({ url: 'https://shop.com/item?fbclid=abc', method: 'POST' }), null); ok('query filter GET only')
 
-// SHA-256 / HMAC port in content.js against Node crypto
-const src = fs.readFileSync(path.join(ext, 'content/content.js'), 'utf8')
+// SHA-256 / HMAC port in shared/farbling.js against Node crypto
+const src = fs.readFileSync(path.join(ext, 'shared/farbling.js'), 'utf8')
 const body = src.slice(src.indexOf('const K = new Uint32Array'), src.indexOf('// ---- PerturbPixelsInternal'))
 const token = '00112233445566778899aabbccddeeff'
 const tokenBytes = Buffer.from(token, 'hex')

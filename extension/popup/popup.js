@@ -37,7 +37,8 @@ function render () {
     return li
   }))
   const e = state.engine
-  $('engine').textContent = e.state === 'ready' ? `adblock-rust · ${e.lists} lists` : e.state === 'error' ? t('engineError') : t('engineLoading')
+  const label = e.mode === 'mv3' ? 'adblock-rust + DNR' : 'adblock-rust'
+  $('engine').textContent = e.state === 'ready' ? `${label} · ${e.lists} lists` : e.state === 'error' ? t('engineError') : t('engineLoading')
 }
 
 async function setSite (patch) {

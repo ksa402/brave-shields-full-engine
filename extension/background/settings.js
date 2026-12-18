@@ -21,6 +21,7 @@ export const GLOBAL_DEFAULTS = {
   referrers: true, //             Cap cross-site referrers to the origin
   reduceLanguage: true, //        Prevent sites from fingerprinting me based on my language
   autoRegionalLists: true, //     Enable the regional list for the browser language, like Brave
+  twitchAdblock: true, //         Dedicated Twitch video & display ad blocking (TwitchAdSolutions vaft)
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
   customFilters: '', //           "Create custom filters"
   lastListUpdate: 0
