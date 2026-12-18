@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.5.0] - 2026-12-18
+
+### Added
+- Plus: three Google Search options, all off by default: hide AI answers, hide "People also ask", and hide the AI Mode tab. They rely on page structure rather than text, so they work in every language.
+
+### Changed
+- The link to the settings page is now called "Advanced settings".
+
 ## [0.4.0] - 2026-12-18
 
 ### Added
@@ -70,6 +78,7 @@ First public release.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
 [0.3.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.3.0
+[0.5.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.4.0
 [0.3.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.3.0
 [0.2.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.2.0

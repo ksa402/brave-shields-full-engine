@@ -62,39 +62,53 @@ The package isn't signed by Mozilla yet, so regular Firefox only loads it tempor
 
 Firefox Developer Edition, Nightly and ESR can install it permanently after you set `xpinstall.signatures.required` to `false` in `about:config`.
 
-## Features
+## What it can do
 
-### Both editions
+✅ on by default · ⚪ optional, off until you turn it on · — not in this edition
 
-- **Trackers & ads blocking** with Brave's Aggressive, Standard and Allow all modes, globally and per site
-- **Cosmetic filtering** with Brave's own `content_cosmetic.ts`, including procedural filters and first-party detection
-- **Scriptlets** from Brave's `resources.json`, also on pages with a strict Content-Security-Policy
-- **Fingerprinting protection (farbling)**: canvas, WebGL, audio, CPU count, language, media devices, screen. Stable within a site, different across sites, new every session
-- **HTTPS upgrades** (Strict / Standard), with Brave's exception list. Local addresses like `192.168.1.1` are left alone
-- **Cookie blocking** (All / Cross-site / Disabled), **script blocking**, **Forget me when I close this site**
-- **Debouncing** (skips tracking redirects) and **query filtering** (strips `fbclid`, `gclid`, …)
-- **Global Privacy Control**, referrer capping, no link-click pings, no Chrome ad APIs
-- **Block element** picker and **Copy clean link** in the right-click menu
-- Brave's full **list catalog**, custom filters, and filter lists by URL
-- Interface in English and Arabic
+| | `brave` | `plus` |
+|---|:---:|:---:|
+| **Ads and trackers** | | |
+| Block ads and trackers, with Brave's Standard and Aggressive modes | ✅ | ✅ |
+| Hide the empty spaces ads leave behind, using Brave's own script | ✅ | ✅ |
+| Block YouTube ads, with the rules in Brave's lists | ✅ | ✅ |
+| Hide cookie notices and "get our app" banners | ✅ | ✅ |
+| Close popunders, the ad tabs that open when you click anywhere | — | ✅ |
+| Block Twitch ads | — | ✅ |
+| AdGuard, uBlock Origin and Peter Lowe lists | — | ⚪ |
+| Malware and phishing lists | — | ⚪ |
+| **Privacy** | | |
+| Randomize your fingerprint: canvas, WebGL, audio, CPU count, language, screen | ✅ | ✅ |
+| Block cross-site cookies | ✅ | ✅ |
+| Upgrade connections to HTTPS | ✅ | ✅ |
+| Strip tracking parameters from links (`fbclid`, `gclid`, …) and skip tracking redirects | ✅ | ✅ |
+| Global Privacy Control, shorter referrers, no link-click pings, no Chrome ad APIs | ✅ | ✅ |
+| Block all scripts, or forget a site when you close it | ⚪ | ⚪ |
+| Stop WebRTC from leaking your local IP address | — | ⚪ |
+| Block third-party scripts, third-party frames or remote fonts | — | ⚪ |
+| Block link preloading, notification prompts (Chromium) and CSP reports | — | ⚪ |
+| **Google Search** | | |
+| Hide AI answers | — | ⚪ |
+| Hide "People also ask" | — | ⚪ |
+| Hide the AI Mode tab | — | ⚪ |
+| **Control** | | |
+| Settings for each site, in a Shields-style panel | ✅ | ✅ |
+| Block any element by clicking it, and copy clean links, from the right-click menu | ✅ | ✅ |
+| Custom filters, filter lists by URL, and all of Brave's 60+ lists | ✅ | ✅ |
+| Lists and rules updated every 24 hours | ✅ | ✅ |
+| Remove an element until the next reload | — | ✅ |
+| Ask sites for their English version | — | ⚪ |
+| Back up, restore and reset settings | — | ✅ |
 
-### Plus only
+The interface is in English and Arabic, following your browser.
 
-On by default:
+**Where to find it:** click the extension's icon for the current site, and **Advanced settings** there for everything else.
 
-- **Popup, popunder and tab-under blocking.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
-- **Twitch ads**, with the [TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions) script
+### Notes on a few of these
 
-Off until you turn them on:
-
-- Extra lists: AdGuard (Base, Tracking, URL Tracking, Social, Annoyances, DNS), uBlock Origin (Annoyances, Badware), URLhaus, Phishing, Peter Lowe
-- Block third-party scripts, third-party frames or remote fonts, per site or everywhere
-- Prevent WebRTC from leaking your local IP address
-- Block link preloading, notification prompts (Chromium) and CSP reports
-- Ask sites for their English version
-- **Remove once**: delete an element until the next reload
-
-Plus can also back up, restore and reset its settings.
+- **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
+- **Google Search.** The options go by the page's structure, not its words, so they work in any language. They hide the AI answer on your side. Google may still generate it.
+- **Twitch** uses the [TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions) script.
 
 <details>
 <summary><b>See the settings page (Plus edition)</b></summary>
@@ -145,6 +159,7 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 - **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
+- **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
 - Not on the Chrome Web Store or Firefox Add-ons, so the extension itself doesn't update automatically.
 

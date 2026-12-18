@@ -23,6 +23,7 @@ import { createMenus, onMenu, startPicker } from './menus.js'
 import { SCRIPTLETS } from './scriptlets.js'
 import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
+import { googleCss } from '../shared/google.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -325,7 +326,7 @@ async function frameConfig (tabId, frameId, frameUrl) {
     skipMainWorldProtections: true, // see runInPage()
     skipTwitchVaft: true, // MV3 injects twitch/vaft.js directly via registered MAIN-world content script
     twitchAdblock: twitch,
-    twitchSdaCss: twitch ? TWITCH_SDA_CSS : '',
+    pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) : ''),
     farbling: s.fingerprinting === 'off'
       ? null
       : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') },

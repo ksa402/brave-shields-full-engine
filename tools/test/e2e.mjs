@@ -52,6 +52,14 @@ function handler (scheme) {
     if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
+    if (u.hostname === 'www.google.com' && u.pathname === '/search') {
+      const [ai, all, ask, dir] = { ar: ['\u0648\u0636\u0639 AI', '\u0627\u0644\u0643\u0644', '\u0623\u0633\u0626\u0644\u0629 \u0623\u062e\u0631\u0649', 'rtl'], ja: ['AI \u30e2\u30fc\u30c9', '\u3059\u3079\u3066', '\u95a2\u9023\u3059\u308b\u8cea\u554f', 'ltr'] }[u.searchParams.get('hl')] || ['AI Mode', 'All', 'People also ask', 'ltr']
+      const answer = (id) => `<div data-subtree="mfc"><div id="m-x-content"><div data-aim-bootstrapper><div data-dvz-sf="aio" id="${id}">answer</div></div></div></div>`
+      return send('text/html; charset=utf-8', page(`<div role="navigation"><div role="list"><div role="listitem" id="tab-ai"><a href="/search?udm=50&q=x">${ai}</a></div><div role="listitem" id="tab-all"><a href="/search?q=x">${all}</a></div></div></div>
+        <div id="rcnt"><div role="main" dir="${dir}"><div id="ai-block"><h2>x</h2>${answer('ai')}</div><div id="center_col"><div id="search"><div id="rso">
+        <div><div id="paa" data-initq="x"><h2>${ask}</h2><div class="related-question-pair"><span id="q">q</span>${answer('ai-in-paa')}</div></div></div>
+        <div id="r1"><a href="https://site.example/"><h3>Result</h3></a></div></div></div></div></div></div>`))
+    }
     if (u.pathname.endsWith('.png')) return send('image/png', '')
     send('text/html', page('ok'))
   }
@@ -286,6 +294,31 @@ try {
     await msg({ type: 'setGlobal', patch: { forceEnglish: true } })
     p = await open('https://news.example/'); check('optional: English version requested', hit('news.example')[0].headers['accept-language'] === 'en-US,en;q=0.9' && await p.run('navigator.languages.join()') === 'en-US,en')
     await p.close(); await reset()
+  }
+
+  // ---- Google Search clean-up
+  if (plus) {
+    const shown = (q) => q.run(`Object.fromEntries(['ai', 'ai-block', 'ai-in-paa', 'paa', 'q', 'tab-ai', 'tab-all', 'r1'].map((id) => [id, document.getElementById(id).getClientRects().length > 0]))`)
+    const google = async (hl, good) => {
+      const q = await open('https://www.google.com/search?q=x&hl=' + hl)
+      let v
+      const okay = await until(async () => { v = await shown(q); return good(v) }, 4000)
+      await q.close()
+      return [!!okay, v]
+    }
+    const [off, offInfo] = await google('en', (v) => Object.values(v).every(Boolean))
+    check('Google: untouched by default', off, offInfo)
+    await msg({ type: 'setGlobal', patch: { googleAi: true } })
+    for (const hl of ['en', 'ar', 'ja']) {
+      const [good, info] = await google(hl, (v) => !v.ai && !v['ai-block'] && !v['ai-in-paa'] && v.paa && v.q && v['tab-ai'] && v.r1)
+      check(`Google (${hl}): AI answers hidden, the rest stays`, good, info)
+    }
+    await msg({ type: 'setGlobal', patch: { googlePaa: true, googleAiTab: true } })
+    for (const hl of ['en', 'ar', 'ja']) {
+      const [good, info] = await google(hl, (v) => !v.ai && !v.paa && !v['tab-ai'] && v['tab-all'] && v.r1)
+      check(`Google (${hl}): questions and AI Mode tab hidden too`, good, info)
+    }
+    await reset()
   }
 
   // ---- page scripts under a strict CSP

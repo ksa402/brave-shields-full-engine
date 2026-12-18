@@ -115,6 +115,17 @@ const clean = compileCleanRules(JSON.parse(fs.readFileSync(path.join(root, 'exte
 assert.equal(cleanUrl('https://www.facebook.com/x?a=1&__tn__=z', clean), 'https://www.facebook.com/x?a=1')
 ok('copy clean link')
 
+// --- Google Search clean-up
+const { googleCss } = await imp('shared/google.js')
+const G = { googleAi: true, googlePaa: true, googleAiTab: true }
+for (const u of ['https://www.google.com/search?q=x', 'https://www.google.co.jp/search?q=x', 'https://google.com.sa/search?q=x']) assert.ok(googleCss(u, G).includes('udm=50'), u)
+for (const u of ['https://www.google.com/maps', 'https://mail.google.com/search', 'https://www.google.evil.com/search', 'https://notgoogle.com/search']) assert.equal(googleCss(u, G), '', u)
+assert.equal(googleCss('https://www.google.com/search?q=x', {}), '')
+assert.ok(!googleCss('https://www.google.com/search?udm=50&q=x', { googleAi: true }))
+// eslint-disable-next-line no-control-regex
+assert.ok(/^[\x00-\x7f]*$/.test(googleCss('https://www.google.com/search', G)) && !/overview|:contains|has-text/i.test(googleCss('https://www.google.com/search', G)))
+ok('Google clean-up: only on Google Search, never based on text')
+
 // --- packaged scriptlets cover what Brave's engine asks for
 const wasm = await imp('engine/shields_engine.js')
 wasm.initSync({ module: fs.readFileSync(path.join(mv3, 'engine/shields_engine_bg.wasm')) })

@@ -115,8 +115,8 @@
       parts.push(`(function() {\n${scriptletGlobals(cfg.deAmp)}\n${c.injectedScript}})()`)
     }
     if (parts.length) runInPage(parts.join('\n'))
-    if (cfg.twitchSdaCss) {
-      chrome.runtime.sendMessage({ type: 'injectStylesheet', css: cfg.twitchSdaCss }, () => void chrome.runtime.lastError)
+    if (cfg.pageCss) {
+      chrome.runtime.sendMessage({ type: 'injectStylesheet', css: cfg.pageCss }, () => void chrome.runtime.lastError)
     }
     if (c) setupCosmeticFiltering(c)
   }

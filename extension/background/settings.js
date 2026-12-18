@@ -36,6 +36,9 @@ export const GLOBAL_DEFAULTS = {
   noNotifications: false, //      Block notification permission prompts
   cspReports: false, //           Block CSP violation reports
   forceEnglish: false, //         Ask sites for their English (US) version
+  googleAi: false, //             Google Search: hide AI answers
+  googlePaa: false, //            Google Search: hide "People also ask"
+  googleAiTab: false, //          Google Search: hide the AI Mode tab
   subscriptions: [], //           [{ url, title }] lists added by URL
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
   customFilters: '', //           "Create custom filters"
@@ -45,7 +48,7 @@ export const GLOBAL_DEFAULTS = {
 // Features Brave Shields doesn't have: gone in the plain edition, so nothing can
 // turn them on (unknown keys are ignored everywhere).
 export const PLUS_SITE = ['popups', 'scripts3p', 'frames3p', 'fonts']
-export const PLUS_GLOBAL = ['twitchAdblock', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish']
+export const PLUS_GLOBAL = ['twitchAdblock', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish', 'googleAi', 'googlePaa', 'googleAiTab']
 if (!PLUS) {
   for (const k of PLUS_SITE) delete SITE_DEFAULTS[k]
   for (const k of PLUS_GLOBAL) delete GLOBAL_DEFAULTS[k]
