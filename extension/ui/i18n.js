@@ -2,8 +2,7 @@ import { FIREFOX } from '../shared/firefox.js'
 import { PLUS } from '../shared/edition.js'
 import { loadText } from '../shared/lang.js'
 
-const { global } = await chrome.storage.local.get('global')
-export const { lang, dir, t } = await loadText(global?.language)
+export const { lang, dir, t } = await loadText()
 
 export function localize (root = document) {
   // controls for features the plain edition doesn't have

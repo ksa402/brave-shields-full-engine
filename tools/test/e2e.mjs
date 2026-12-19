@@ -15,7 +15,8 @@ import { fileURLToPath } from 'node:url'
 
 const [pkg, browser, edition = 'plus'] = process.argv.slice(2)
 const mode = pkg.replace('chromium-', '')
-const ff = mode === 'firefox'
+const store = pkg === 'firefox-store'
+const ff = mode === 'firefox' || store
 const plus = edition === 'plus'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shields-e2e-'))
@@ -36,6 +37,7 @@ async function until (fn, ms = 10000) {
 // come back slightly quieter. (Not canvas: Helium adds noise of its own there.)
 const FARBLED = `(w) => { const b = new w.AudioBuffer({ length: 8, sampleRate: 44100 }); b.copyToChannel(new w.Float32Array(8).fill(1), 0); return b.getChannelData(0)[0] !== 1 }`
 const seen = [] // { scheme, host, url, headers }
+let githubAsked = 0
 const reports = [] // bodies sent to the report service
 const page = (body, head = '') => `<!doctype html><title>t</title>${head}<body style="margin:0">${body}`
 const RELEASE = { body: Buffer.from('not the file that was announced') }
@@ -46,6 +48,7 @@ function handler (scheme) {
     seen.push({ scheme, host, url: u.href, headers: req.headers })
     const send = (type, body, headers = {}, status = 200) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers }); res.end(body) }
     if (u.hostname === 'api.github.com') {
+      githubAsked++
       const name = `shields-${edition}-${pkg}.${ff ? 'xpi' : 'zip'}`
       return send('application/json', JSON.stringify({ tag_name: 'v99.0.0', assets: [{ name, digest: 'sha256:' + '0'.repeat(64), browser_download_url: 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v99.0.0/' + name }] }))
     }
@@ -611,7 +614,8 @@ try {
   // ---- updates and reports
   const before99 = await msg({ type: 'getUpdate' })
   const found = await msg({ type: 'checkUpdate' })
-  check('new release found on GitHub, for this package', !before99.release && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
+  if (store) check('the store package never asks GitHub for updates', !found.release && !hit('api.github.com').length && !githubAsked, found)
+  else check('new release found on GitHub, for this package', !before99.release && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
   if (!ff) {
     const o = await open(`chrome-extension://${id}/options/options.html#updates`)
     check('lists update every 24 hours by default', await until(() => o.run('document.getElementById("listUpdateHours").value === "24"')))

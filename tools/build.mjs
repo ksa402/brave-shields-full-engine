@@ -344,6 +344,30 @@ function describe (dir, key) {
   m.default_locale = 'en'
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
 }
+// The package for addons.mozilla.org. The store hosts and updates it, and refuses an
+// update_url, so everything about finding new versions on GitHub is taken out.
+// The store counts signed GitHub packages as the same add-on and takes a version
+// number only once: hence the fourth number.
+function storePackage (dir) {
+  const edit = (name, fn) => { const f = path.join(dir, name); fs.writeFileSync(f, fn(fs.readFileSync(f, 'utf8'))) }
+  const cut = (text, re) => { if (text.match(re)?.length !== 1) throw new Error(`store package: ${re}`); return text.replace(re, '') }
+  edit('options/options.html', (html) => cut(cut(html, / *<section class="card" id="updates">[\s\S]*?<\/section>\n\n/g), /<script type="module" src="updates\.js"><\/script>\n/g))
+  for (const f of ['options/updates.js', 'shared/updater.js']) fs.rmSync(path.join(dir, f))
+  fs.writeFileSync(path.join(dir, 'background', 'updates.js'), `// The store updates this package
+export const updateState = async () => ({ version: chrome.runtime.getManifest().version, release: null })
+export const checkForUpdate = updateState
+export const dailyCheck = async () => {}
+export const afterUpdate = async () => {}
+`)
+  fs.writeFileSync(path.join(dir, 'shared', 'package.js'), "// Which download this is (written by tools/build.mjs)\nexport const PACKAGE = 'plus-firefox-store'\n")
+  edit('manifest.json', (text) => {
+    const m = JSON.parse(text)
+    m.name = 'Shields Plus'
+    m.version += '.1'
+    delete m.browser_specific_settings.gecko.update_url
+    return JSON.stringify(m, null, 2) + '\n'
+  })
+}
 console.log('> packages')
 copyFresh(ext, dist('plus-chromium-mv2'))
 standInFiles(dist('plus-chromium-mv2'))
@@ -359,6 +383,8 @@ for (const name of packages) {
     fs.writeFileSync(path.join(dist(`${edition}-${name}`), 'shared', 'package.js'), `// Which download this is (written by tools/build.mjs)\nexport const PACKAGE = '${edition}-${name}'\n`)
   }
 }
-console.log('  ' + packages.flatMap((n) => ['brave-' + n, 'plus-' + n]).join(', '))
+copyFresh(dist('plus-firefox'), dist('plus-firefox-store'))
+storePackage(dist('plus-firefox-store'))
+console.log('  ' + [...packages.flatMap((n) => ['brave-' + n, 'plus-' + n]), 'plus-firefox-store'].join(', '))
 
 console.log('done')

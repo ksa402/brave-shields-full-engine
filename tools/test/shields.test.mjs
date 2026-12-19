@@ -152,6 +152,33 @@ ok('copy clean link')
   for (const [asked, browser, want] of [['auto', 'ar-SA', 'ar'], ['auto', 'pt-PT', 'pt-BR'], ['auto', 'zh-HK', 'zh-TW'], ['auto', 'zh', 'zh-CN'], ['auto', 'no', 'nb'], ['auto', 'sw', 'en'], ['ja', 'ar', 'ja'], ['constructor', 'de-AT', 'de'], [undefined, '', 'en']]) assert.equal(pickLang(asked, browser), want)
 }
 ok('every language is complete')
+{
+  // the background can be asked before it has loaded the settings
+  const { loadText } = await imp('shared/lang.js')
+  const { storage, i18n, runtime } = chrome
+  const realFetch = globalThis.fetch
+  chrome.storage = { local: { get: async () => ({ global: { language: 'ja' } }) } }
+  chrome.i18n = { getUILanguage: () => 'en-US' }
+  chrome.runtime = { getURL: (p) => p }
+  globalThis.fetch = async (p) => new Response(fs.readFileSync(path.join(root, 'extension', p)))
+  const { lang, t } = await loadText()
+  Object.assign(chrome, { storage, i18n, runtime }); globalThis.fetch = realFetch
+  assert.equal(lang, 'ja'); assert.equal(t('block'), 'ブロック')
+  ok('chosen language is used right after the background wakes up')
+}
+{
+  const dir = path.join(root, 'dist', 'plus-firefox-store'); const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); const self = JSON.parse(fs.readFileSync(path.join(root, 'dist', 'plus-firefox', 'manifest.json'), 'utf8'))
+  assert.equal(m.browser_specific_settings.gecko.update_url, undefined); assert.equal(m.name, 'Shields Plus'); assert.equal(m.version, self.version + '.1')
+  assert.deepEqual([m.permissions, m.content_security_policy, m.browser_specific_settings.gecko.id], [self.permissions, self.content_security_policy, self.browser_specific_settings.gecko.id])
+  const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(js|html)$/.test(f.name)).map((f) => path.join(f.parentPath, f.name))
+  for (const f of files) {
+    const code = fs.readFileSync(f, 'utf8')
+    assert.ok(!/api\.github\.com|releases\/(latest|download)/.test(code), f)
+    for (const [, to] of code.matchAll(/(?:^|\n)\s*import[^'"\n]*['"](\.[^'"]+)['"]/g)) assert.ok(fs.existsSync(path.join(path.dirname(f), to)), `${f}: ${to}`)
+  }
+  assert.ok(!/id="updates"|updates\.js/.test(fs.readFileSync(path.join(dir, 'options/options.html'), 'utf8')))
+  ok('store package: nothing left that updates from GitHub, same permissions')
+}
 
 // --- Google Search clean-up
 const { googleCss } = await imp('shared/google.js')

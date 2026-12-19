@@ -40,6 +40,7 @@ jobs:
         run: |
           for d in dist/*/; do
             n=$(basename "$d")
+            case "$n" in *-store) continue;; esac # goes to addons.mozilla.org
             (cd "$d" && zip -qr "../../shields-$n.zip" .)
           done
           ls -la *.zip

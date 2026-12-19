@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.9] - 2026-12-19
+
+### Fixed
+- Chrome: "Block element" from the right-click menu could open in the browser's language instead of the one you picked.
+
+### Added
+- A package for the Firefox add-ons store. It's updated by the store, not from GitHub.
+
 ## [0.8.8] - 2026-12-19
 
 ### Added

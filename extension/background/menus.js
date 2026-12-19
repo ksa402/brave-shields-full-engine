@@ -2,7 +2,6 @@
 import { engine } from './engine.js'
 import { PLUS } from '../shared/edition.js'
 import { loadText } from '../shared/lang.js'
-import { settings } from './settings.js'
 import { PatternSet, toURL } from './urlpattern.js'
 
 // Brave's URL sanitizer: drops the parameters clean-urls.json lists for a site
@@ -21,7 +20,7 @@ const v2 = (fn) => new Promise((resolve, reject) => fn((r) => chrome.runtime.las
 
 export async function startPicker (tabId, mode, frameId = 0) {
   if (mode !== 'zap') mode = 'block'
-  const { t, dir } = await loadText(settings.global.language)
+  const { t, dir } = await loadText()
   const setup = { mode, dir, text: Object.fromEntries(['pickHint', 'zapHint', 'match', 'block', 'cancel', 'wider', 'narrower', 'badSelector'].map((k) => [k, t(k, '{n}')])) }
   if (chrome.scripting) {
     const target = { tabId, frameIds: [frameId] }
@@ -45,7 +44,7 @@ function copyText (text) {
 }
 
 export async function createMenus () {
-  const { t } = await loadText(settings.global.language)
+  const { t } = await loadText()
   const anywhere = ['page', 'image', 'video', 'link', 'frame']
   const items = [
     ['block', t('pick') + '…', anywhere],

@@ -80,6 +80,8 @@ The release workflow must keep the file names `shields-<edition>-<package>.zip`.
 
 Firefox updates signed packages by itself, from `firefox/updates-<edition>.json` (`update_url` in the manifest). After Mozilla has signed a version, `tools/firefox-signed.mjs` adds the `.xpi` files to the release and updates those files and the README.
 
+`dist/plus-firefox-store` is the package for addons.mozilla.org. The store updates it, so it has no `update_url` and none of the code that looks for releases on GitHub. Its version has a fourth number (`0.8.9.1`), because Mozilla counts it as the same add-on as the signed GitHub package and takes each number once. It isn't part of GitHub releases.
+
 ## Forget me
 
 `background/forget.js`, for both background scripts. Choices are kept per registrable domain. The hosts visited on such a site are stored until they're cleared, so it also works after the browser or the MV3 worker was closed. Closing the last tab clears at once. Moving on to another site clears after 30 seconds, and waits up to 30 minutes while the tab is on a sign-in page.
