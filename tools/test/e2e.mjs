@@ -658,6 +658,8 @@ try {
         await t.send('Emulation.setScrollbarsHidden', { hidden: true })
         await t.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
         const there = await until(() => t.run(`document.documentElement.lang === '${lang}' && document.querySelector('[data-i18n=${key}]')?.textContent === ${JSON.stringify(text[key])} && !!(document.getElementById('engine') || document.getElementById('engineStatus')).textContent`))
+        // a wide font, as some systems have
+        await t.run(`document.body.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif'; 1`)
         await t.run(`for (const d of document.querySelectorAll('details')) d.open = true; document.getElementById('reportForm')?.removeAttribute('hidden')`)
         const bad = await t.run(misfits)
         const dir = await t.run('document.documentElement.dir')
