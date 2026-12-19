@@ -7,3 +7,4 @@ extension/engine/
 extension/content/cosmetic_bundle.js
 extension/twitch/
 dist/
+test-build/

@@ -235,6 +235,9 @@ const rel = (o = {}) => ({ tag_name: 'v9.0.0', assets: [{ name: 'shields-plus-ch
 assert.equal(U.pickRelease(rel()).version, '9.0.0')
 for (const o of [{ digest: null }, { name: 'shields-brave-chromium-mv3.zip' }, { browser_download_url: 'https://evil.example/x.zip' }]) assert.equal(U.pickRelease(rel(o)), null)
 assert.equal(U.pickRelease({ ...rel(), prerelease: true }), null)
+assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.zip' }), 'plus-firefox'), null)
+assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.xpi' }), 'plus-firefox').name, 'shields-plus-firefox.xpi')
+for (const e of ['plus', 'brave']) for (const { updates } of Object.values(JSON.parse(fs.readFileSync(path.join(root, `firefox/updates-${e}.json`), 'utf8')).addons)) for (const u of updates) assert.ok(u.update_link.endsWith(`/v${u.version}/shields-${e}-firefox.xpi`) && /^sha256:[0-9a-f]{64}$/.test(u.update_hash))
 const realFetch = globalThis.fetch
 const serve = (buf) => { globalThis.fetch = async () => new Response(buf) }
 serve(zip(good)); assert.equal((await U.download(U.pickRelease(rel()))).size, 3)

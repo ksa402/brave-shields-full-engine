@@ -32,13 +32,13 @@ Click a button to download the latest version.
 |---|:---:|:---:|
 | **Chrome, Edge, Opera, Vivaldi**<br>and most other Chromium browsers | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.zip) |
 | **[Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium)**<br>Chromium browsers that still run Manifest V2 | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.zip) |
-| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-firefox.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-firefox.zip) |
+| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.8.3/shields-brave-firefox.xpi) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.8.3/shields-plus-firefox.xpi) |
 
 Install one edition, not both. Not sure which? **Brave** behaves like Shields does in the Brave browser. **Plus** adds popunder blocking, Twitch ad blocking and [optional tools](#what-it-can-do).
 
 ## Install
 
-[Download](#download) the zip for your browser and turn off any other content blocker first.
+Turn off any other content blocker first, then use the [download](#download) for your browser.
 
 **Chromium browsers**
 
@@ -48,19 +48,17 @@ Install one edition, not both. Not sure which? **Brave** behaves like Shields do
 
 **Firefox**
 
-The package isn't signed by Mozilla yet, so regular Firefox only loads it temporarily, until you restart the browser:
+1. Open this page in Firefox and click the download button above.
+2. Allow the installation when Firefox asks, and click **Add**.
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on** and select the zip.
-
-Firefox Developer Edition, Nightly and ESR can install it permanently after you set `xpinstall.signatures.required` to `false` in `about:config`.
+The package is signed by Mozilla, so it stays installed. It isn't listed on the Firefox Add-ons site.
 
 ## Updates
 
 The extension looks for a new version on GitHub once a day and shows it in its panel. You can turn that off in the settings.
 
 - **Chromium browsers:** press **Update now** in the settings. The first time, you choose the folder the extension is loaded from. After that it's one click, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced, and your settings are kept.
-- **Firefox:** it tells you about the new version and links to the download. Firefox doesn't let an extension replace its own files.
+- **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
 
@@ -207,7 +205,7 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
-- Not on the Chrome Web Store or Firefox Add-ons, so a new version needs your click.
+- Not on the Chrome Web Store, so in Chromium browsers a new version needs your click.
 
 ## Building
 

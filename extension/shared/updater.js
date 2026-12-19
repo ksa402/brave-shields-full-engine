@@ -22,10 +22,12 @@ export function newer (a, b) {
 }
 
 // GitHub's release JSON -> what we need, or null when it has no file for us
+// Firefox only installs signed packages, and those are added to a release later:
+// until then there's nothing new for it.
 export function pickRelease (release, pkg = PACKAGE) {
   if (!release || release.draft || release.prerelease) return null
   const version = String(release.tag_name || '').replace(/^v/, '')
-  const asset = (release.assets || []).find((a) => a.name === `shields-${pkg}.zip`)
+  const asset = (release.assets || []).find((a) => a.name === `shields-${pkg}.${pkg.endsWith('firefox') ? 'xpi' : 'zip'}`)
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest || '')?.[1]
   const prefix = `https://github.com/${REPO}/releases/download/`
   if (!asset || !sha256 || !asset.browser_download_url.startsWith(prefix)) return null

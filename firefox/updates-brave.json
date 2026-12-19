@@ -1,7 +1,18 @@
 {
   "addons": {
     "shields@ksa402.github.io": {
-      "updates": []
+      "updates": [
+        {
+          "version": "0.8.3",
+          "update_link": "https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.8.3/shields-brave-firefox.xpi",
+          "update_hash": "sha256:9cb92c3e0032393a388c455b102818089f2b21c55a24eec28b825935a6bf9f92",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "128.0"
+            }
+          }
+        }
+      ]
     }
   }
 }

@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+- Firefox: the packages are signed by Mozilla from 0.8.3 on, so they stay installed, and Firefox updates them by itself. The panel only mentions versions that are signed.
+
 ## [0.8.3] - 2026-12-19
 
 ### Added
