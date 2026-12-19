@@ -25,6 +25,37 @@ const TABUNDER_WINDOW_MS = 2500
 const CHAIN_WINDOW_MS = 10000 // how long a new tab's redirects are checked
 
 // ---------------------------------------------------------------- $popup ---
+// JavaScript's regular expressions can take forever on patterns like (a+)+, and
+// any list can bring one. For lists that don't come with Brave: refuses a repeated group that itself repeats or has
+// alternatives, and patterns with too many open-ended parts.
+export function slowPattern (source) {
+  const OPEN = /^(?:[*+]|\{\d*,\d*\})/
+  const groups = [{ loose: false }]
+  let open = 0
+  for (let i = 0; i < source.length; i++) {
+    const c = source[i]
+    const group = groups.at(-1)
+    let closed = null
+    if (c === '\\') i++
+    else if (c === '[') { while (++i < source.length && source[i] !== ']') if (source[i] === '\\') i++ } else if (c === '(') { groups.push({ loose: false }); continue } else if (c === '|') { group.loose = true; continue } else if (c === ')' && groups.length > 1) closed = groups.pop()
+    const repeat = OPEN.exec(source.slice(i + 1, i + 16))
+    if (repeat) {
+      if (closed?.loose) return true
+      open++
+      i += repeat[0].length
+    }
+    if (repeat || closed?.loose) groups.at(-1).loose = true
+  }
+  return open > 12
+}
+
+export function withoutSlowRules (text) {
+  return text.split('\n').filter((line) => {
+    const pattern = line.trim().replace(/^@@/, '').replace(/\$[^$]*$/, '')
+    return pattern.length > 2 && pattern.startsWith('/') && pattern.endsWith('/') ? !slowPattern(pattern.slice(1, -1)) : pattern.split('*').length <= 8
+  }).join('\n')
+}
+
 // Minimal ABP/uBO network-pattern compiler for `$popup` rules.
 function compilePattern (p) {
   if (p.length > 2 && p.startsWith('/') && p.endsWith('/')) {
@@ -147,7 +178,8 @@ export class PopupBlocker {
   }
 
   recordGesture (tabId, g) {
-    this.gestures.set(tabId, { ...g, t: Date.now() })
+    const href = /^https?:\/\//i.test(g.href || '') ? g.href : null // may be opened later
+    this.gestures.set(tabId, { ...g, href, t: Date.now() })
   }
 
   recentGesture (tabId) {

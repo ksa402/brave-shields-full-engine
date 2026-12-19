@@ -87,7 +87,10 @@ export function looksLikeList (text) {
 
 const MAX_LIST_BYTES = 30 * 1024 * 1024
 
-export async function downloadList (url, depth = 0) {
+const MAX_INCLUDES = 50 // the biggest lists in use need about a dozen
+
+export async function downloadList (url, depth = 0, seen = new Set()) {
+  seen.add(url)
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' })
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
   const raw = await r.text()
@@ -97,9 +100,11 @@ export async function downloadList (url, depth = 0) {
   const parts = [text]
   if (depth < 2) {
     for (const inc of includes) {
-      const u = new URL(inc, url)
+      let u
+      try { u = new URL(inc, url) } catch { continue }
       // same rule as uBO: includes may only come from the list's own site
-      if (u.origin === new URL(url).origin) parts.push(await downloadList(u.href, depth + 1))
+      if (u.origin !== new URL(url).origin || seen.has(u.href) || seen.size > MAX_INCLUDES) continue
+      parts.push(await downloadList(u.href, depth + 1, seen))
     }
   }
   return parts.join('\n')

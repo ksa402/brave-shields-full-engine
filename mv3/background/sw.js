@@ -27,6 +27,7 @@ import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
 import { safeActions } from '../shared/safe-css.js'
+import { isValidDnrDomain } from './abp-to-dnr.js'
 import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG, nativeAcceptLanguage } from '../shared/challenge.js'
 
@@ -165,7 +166,8 @@ const popups = new PopupBlocker({
 const CHALLENGE_RULE = 1
 const challenges = new Challenges(async () => {
   const value = nativeAcceptLanguage(await chrome.i18n.getAcceptLanguages())
-  const domains = [...challenges.hosts]
+  const domains = [...challenges.hosts].filter(isValidDnrDomain) // one bad name would void the rule
+  if (!domains.length) return
   const action = { type: 'modifyHeaders', requestHeaders: [{ header: 'Accept-Language', operation: 'set', value }] }
   const rest = Object.values(chrome.declarativeNetRequest.ResourceType).filter((t) => t !== 'main_frame')
   await chrome.declarativeNetRequest.updateSessionRules({

@@ -24,6 +24,7 @@ import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
 import { safeActions } from '../shared/safe-css.js'
+import { safeCsp } from '../shared/safe-csp.js'
 import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG } from '../shared/challenge.js'
 
@@ -275,7 +276,7 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
 
   if (!challenge && s.adblock !== 'off' && engine.ready) {
     const source = d.type === 'main_frame' ? d.url : top
-    const csp = engine.shields.csp_directives(d.url, REQUEST_TYPES[d.type], source)
+    const csp = safeCsp(engine.shields.csp_directives(d.url, REQUEST_TYPES[d.type], source))
     if (csp) { headers.push({ name: 'Content-Security-Policy', value: csp }); changed = true }
   }
   // Strict CSPs block inline scripts, including our scriptlets and farbling

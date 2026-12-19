@@ -8,12 +8,15 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Security
 From a review of the whole extension. Nothing suggests any of these was ever used.
 - A hostile filter list could send signals about a page's content to its own server through CSS. The engine now checks every selector and style, as it does in Brave.
-- Any filter list could use uBlock Origin's privileged `trusted-*` scriptlets. Only the lists Brave trusts can now. Your own custom filters can't either.
+- Any filter list could use uBlock Origin's privileged `trusted-*` scriptlets, which can put HTML into pages or change what they load. Only the lists Brave trusts can now. Your own custom filters can't either.
+- A `$csp` rule in a filter list could make pages report their address to another server. Such parts are now dropped.
+- A slow pattern in a filter list could freeze the popup blocker. Such patterns are refused in lists and filters you add yourself, and a list can include at most 50 others.
 - A site could pose as a Cloudflare check to switch off fingerprint protection on its pages. The exception now needs a real error page from Cloudflare, and other sites' frames inside it stay protected.
 - A site could show the "no HTTPS" or "blocked" warning inside its own page and trick you into clicking through. The button no longer works there.
 - Releases are built with GitHub Actions pinned to exact versions.
 
 ### Fixed
+- "Forget me" waits at most 30 minutes for a sign-in page, because any address can look like one.
 - Filter rules with conditions such as `:has-text()` or `:upward()` were read as plain CSS and did nothing in many cases. They work now.
 
 ### Changed

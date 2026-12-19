@@ -15,6 +15,7 @@ import { isSignIn, looksLikeSignIn } from './popups.js'
 const KEY = 'forget'
 const ALARM = 'forget'
 export const GRACE = 30000
+const SIGN_IN_LIMIT = 30 * 60000 // any address can look like a sign-in page
 
 const hostOf = (url) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname : '' } catch { return '' } }
 const signingIn = (url) => isSignIn(url) || looksLikeSignIn(url)
@@ -113,7 +114,7 @@ export class Forget {
         if (open.has(site)) { this.left.delete(site); p.away = []; continue }
         const was = p.away.includes(tabId)
         const first = !this.left.has(site)
-        if ((first || was) && signingIn(url)) { if (!was) p.away.push(tabId) } else p.away = p.away.filter((id) => id !== tabId)
+        if ((first || was) && signingIn(url)) { if (!was) { p.away.push(tabId); p.since = this.env.now() } } else p.away = p.away.filter((id) => id !== tabId)
         if (first || was) { this.left.set(site, this.env.now()); this.env.wake() }
       }
     })
@@ -131,7 +132,7 @@ export class Forget {
       for (const [site, p] of Object.entries(this.pending)) {
         if (!wanted.has(site)) { delete this.pending[site]; continue }
         if (open.has(site)) continue
-        if (p.away.some((id) => tabs.some((t) => t.id === id && signingIn(t.url)))) continue
+        if (this.env.now() - (p.since || 0) < SIGN_IN_LIMIT && p.away.some((id) => tabs.some((t) => t.id === id && signingIn(t.url)))) continue
         if (this.env.now() - (this.left.get(site) || 0) < GRACE - 1000) { this.env.wake(); continue }
         await this.env.clear([...new Set([site, `www.${site}`, ...p.hosts])])
         delete this.pending[site]

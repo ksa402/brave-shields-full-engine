@@ -8,7 +8,7 @@
 import { FIREFOX } from '../shared/firefox.js'
 import init, { EngineBuilder, Shields, registrable_domain as wasmDomain, same_site as wasmSameSite } from '../engine/shields_engine.js'
 import { settings, listsDue } from './settings.js'
-import { PopupFilters } from './popups.js'
+import { PopupFilters, withoutSlowRules } from './popups.js'
 import { PLUS } from '../shared/edition.js'
 import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
 
@@ -196,9 +196,10 @@ class EngineManager {
     texts.forEach((text, i) => {
       if (text === null) return
       builder.add_list(text, lists[i].permission_mask || 0)
-      popup += popupLines(text)
+      const lines = popupLines(text)
+      popup += ['brave', 'regional'].includes(lists[i].group) ? lines : withoutSlowRules(lines) + '\n'
     })
-    if (custom.trim()) { builder.add_list(custom, 0); popup += popupLines(custom) }
+    if (custom.trim()) { builder.add_list(custom, 0); popup += withoutSlowRules(popupLines(custom)) + '\n' }
     const built = { key, dat: builder.build(), popup }
     // don't cache an engine with holes: the next load retries the missing lists
     if (!missing.length) await kvSet('engine:' + name, built)

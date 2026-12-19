@@ -203,6 +203,8 @@ assert.equal(fw.cleared.length, 0, 'signing in, even after the worker restarted'
 await fw.go(1, 'https://a.com/done'); fw.wait(1e6); await fw.f.check(); assert.equal(fw.cleared.length, 0, 'signed in')
 await fw.go(1, 'https://accounts.google.com/'); fw.wait(1e6); await fw.close(1); assert.equal(fw.cleared.length, 1, 'gave up on signing in')
 fw = await forgetful({ 'a.com': { forget: true } })
+await fw.go(1, 'https://a.com/'); await fw.go(1, 'https://b.com/?openid.mode=1'); fw.wait(31 * 60000); await fw.f.check(); assert.equal(fw.cleared.length, 1, 'a page that only looks like signing in cannot hold it forever')
+fw = await forgetful({ 'a.com': { forget: true } })
 await fw.go(1, 'https://a.com/'); fw.quit(); await fw.f.start(); assert.equal(fw.cleared.length, 1, 'browser closed')
 fw = await forgetful({ 'www.a.com': { forget: true } })
 assert.deepEqual([fw.f.sites(), fw.f.has('https://shop.a.com/'), fw.f.has('https://b.com/')], [['a.com'], true, false])
@@ -325,6 +327,26 @@ ok('scriptlets packaged for Chrome')
   assert.ok(JSON.stringify(ok1).includes('.ad') && safeActions(ok1.procedural_actions).length === 2, 'ordinary rules still work')
   const trusted = 'bank.example##+js(trusted-set-cookie, a, b)'
   assert.ok(!page(trusted, 0).injected_script.includes('trustedSetCookie("a"') && page(trusted, 1).injected_script.includes('trustedSetCookie("a"'))
+  for (const [rule, call] of [['trusted-create-html, body, <img src=x onerror=alert(1)>', 'trustedCreateHTML("body"'], ['rpnt, script, a, b', 'trustedReplaceNodeText("script"'], ['replace-node-text, script, a, b', 'trustedReplaceNodeText("script"']]) {
+    assert.ok(!page(`bank.example##+js(${rule})`, 0).injected_script.includes(call), rule)
+    assert.ok(page(`bank.example##+js(${rule})`, 1).injected_script.includes(call.split('(')[1]), rule + ' (control)')
+  }
+  const { downloadList } = await imp('background/lists.js')
+  const fetched = []; const keep = globalThis.fetch
+  globalThis.fetch = async (u) => { fetched.push(String(u)); return new Response('[Adblock Plus 2.0]\n! Title: x\n!#include http://[bad\n!#include list.txt\n!#include https://other.example/a.txt\n' + Array.from({ length: 300 }, (_, i) => `!#include part${i}.txt`).join('\n') + '\n||ads.example^\n') }
+  try { await downloadList('https://lists.example/list.txt') } finally { globalThis.fetch = keep }
+  assert.ok(fetched.length > 10 && fetched.length <= 51 && new Set(fetched).size === fetched.length && fetched.every((u) => u.startsWith('https://lists.example/')), String(fetched.length))
+  const { safeCsp } = await imp('shared/safe-csp.js')
+  assert.deepEqual(["default-src 'self'; Report-URI https://evil.example/x", "img-src 'none', script-src 'self'; report-to x", 'report-uri https://evil.example/x', ''].map(safeCsp), ["default-src 'self'", "img-src 'none', script-src 'self'", '', ''])
+  const { convertFilterList } = await import(pathToFileURL(path.join(root, 'extension/background/abp-to-dnr.js')).href)
+  assert.ok(!JSON.stringify(convertFilterList("||bank.example^$csp=default-src 'self'; report-uri https://evil.example/x\n||b.example^$csp=report-uri https://evil.example/x\n")).includes('evil'))
+  const { slowPattern, withoutSlowRules, PopupBlocker } = await imp('background/popups.js')
+  for (const p of ['(a+)+$', '(a*)*', '(?:a|aa)+$', '([a-z]+)*x', '((a+)b?)+', '(a{1,})+', 'a*'.repeat(13)]) assert.ok(slowPattern(p), p)
+  for (const p of ['^https?:\\/\\/[a-z]{8,15}\\.com\\/', '\\/(ads|pop)\\/', '[(a+)+]x', '(abc)+', 'a.*b.*c']) assert.ok(!slowPattern(p), p)
+  const ordinary = '||ads.example^$popup\n/^https?:\\/\\/[a-z]{8,15}\\.com\\//$popup,third-party\n@@||good.example^$popup'
+  assert.equal(withoutSlowRules(ordinary + '\n/^(a+)+$/$popup\n@@/(a|aa)+$/$popup,domain=x.com\n' + 'a*'.repeat(12) + '$popup'), ordinary)
+  const pb = new PopupBlocker({}); pb.recordGesture(1, { href: 'javascript:alert(1)' }); assert.equal(pb.recentGesture(1).href, null)
+  ok('$csp cannot report, slow popup patterns are refused')
   ok('a list can neither load anything through CSS nor use privileged scriptlets')
 }
 

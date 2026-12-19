@@ -10,6 +10,7 @@
 //     $third-party / ~third-party, $domain / $from, and Brave's Standard vs
 //     Aggressive first-party split.
 
+import { safeCsp } from '../shared/safe-csp.js'
 import { preprocess } from './lists.js'
 
 export const ALL_RESOURCE_TYPES = [
@@ -199,7 +200,8 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
     }
     if (key === 'csp') {
       if (!val || !ASCII_RE.test(val) || /[\r\n]/.test(val)) return null
-      cspValue = val
+      cspValue = safeCsp(val)
+      if (!cspValue) return null
       hasNonCosmeticOpt = true
       continue
     }
