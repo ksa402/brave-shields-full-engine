@@ -11,6 +11,16 @@
               "strict_min_version": "128.0"
             }
           }
+        },
+        {
+          "version": "0.8.4",
+          "update_link": "https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.8.4/shields-plus-firefox.xpi",
+          "update_hash": "sha256:4f79ae8f1df389ce97fe43ece6029e04da7399b2bccacdb72b8f33783f72d94f",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "128.0"
+            }
+          }
         }
       ]
     }
