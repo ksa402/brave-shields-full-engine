@@ -22,3 +22,5 @@ a.btn { display: inline-block; text-decoration: none; }
 .link { color: var(--accent); margin-inline-start: 10px; }
 [hidden] { display: none !important; }
 #updateResult:empty, #forgetResult:empty, #appUpdateResult:empty { display: none; }
+.top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; margin-bottom: 16px; }
+.top h1 { margin: 0; }

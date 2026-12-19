@@ -2,13 +2,8 @@
 // Injected on demand. The UI sits in a closed shadow root with a transparent
 // layer on top of the page, so the page neither sees the clicks nor the UI.
 (() => {
-  const mode = self.__shieldsPickerMode || 'block'
+  const { mode, dir, text: T } = self.__shieldsPicker
   self.__shieldsPickerClose?.()
-
-  const ar = (navigator.language || '').toLowerCase().startsWith('ar')
-  const T = ar
-    ? { pick: 'اختر العنصر الذي تريد حجبه', zap: 'اضغط على العنصر لإزالته. Esc للخروج', match: 'عنصر مطابق', block: 'حجب', cancel: 'إلغاء', wider: 'توسيع', narrower: 'تضييق', bad: 'محدد غير صالح' }
-    : { pick: 'Click the element you want to block', zap: 'Click an element to remove it. Esc to finish', match: 'matching', block: 'Block', cancel: 'Cancel', wider: 'Wider', narrower: 'Narrower', bad: 'Invalid selector' }
 
   // ------------------------------------------------------ selectors ---
   // Generated names (css-1a2b3c, sc-9f8e7d) change on every deploy
@@ -58,7 +53,7 @@
   const layer = make('div', 'layer')
   const boxes = make('div')
   const panel = make('div', 'panel')
-  panel.dir = ar ? 'rtl' : 'ltr'
+  panel.dir = dir
   const edit = make('div')
   edit.hidden = true
   const input = make('input')
@@ -75,7 +70,7 @@
   const actions = make('div', 'row end')
   actions.append(cancel, go)
   edit.append(input, sizes)
-  panel.append(make('div', '', mode === 'zap' ? T.zap : T.pick), edit, actions)
+  panel.append(make('div', '', mode === 'zap' ? T.zapHint : T.pickHint), edit, actions)
   root.append(style, layer, boxes, panel)
 
   let path = [] // clicked element and its ancestors
@@ -106,7 +101,7 @@
   function refresh () {
     let els = null
     try { if (input.value.trim()) els = [...document.querySelectorAll(input.value)].filter((e) => e !== host) } catch {}
-    count.textContent = els ? `${els.length} ${T.match}` : T.bad
+    count.textContent = els ? T.match.replace('{n}', els.length) : T.badSelector
     // never offer a rule that would blank the whole page
     go.disabled = !els?.length || els.some((e) => e === document.body || e === document.documentElement)
     up.disabled = level >= path.length - 1

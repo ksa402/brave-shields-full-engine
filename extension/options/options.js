@@ -1,26 +1,28 @@
-import { t, localize, send } from '../ui/i18n.js'
+import { t, lang, localize, send } from '../ui/i18n.js'
+import { LANGS } from '../shared/lang.js'
 import { PLUS } from '../shared/edition.js'
 
 localize()
 const $ = (id) => document.getElementById(id)
 let opts = null
 
-function fmtTime (ts) { return ts ? new Date(ts).toLocaleString() : t('never') }
+function fmtTime (ts) { return ts ? new Date(ts).toLocaleString(lang) : t('never') }
 
 async function load () {
   opts = await send({ type: 'getOptions' })
   const e = opts.engine
   const engineName = e.mode === 'mv3' ? 'brave/adblock-rust (WASM) + Chrome DNR' : 'brave/adblock-rust (WASM)'
   $('engineStatus').textContent = e.state === 'ready'
-    ? `${engineName} · ${e.lists} ${t('listsEnabled')} · ${t('builtAt')}: ${fmtTime(e.builtAt)}`
+    ? `${engineName} · ${t('listsOn', e.lists)} · ${t('builtAt')}: ${fmtTime(e.builtAt)}`
     : e.state === 'error' ? `${t('engineError')}: ${e.error}` : t('engineLoading')
   const warn = []
   if (e.missing?.length) warn.push(`${t('missing')}: ${e.missing.join(', ')}`)
-  if (e.droppedRules) warn.push(`${e.droppedRules} ${t('dropped')}`)
+  if (e.droppedRules) warn.push(t('dropped', e.droppedRules))
   $('engineWarn').hidden = !warn.length
   $('engineWarn').textContent = warn.join(' · ')
   $('lastUpdate').textContent = fmtTime(opts.global.lastListUpdate)
   $('listUpdateHours').value = opts.global.listUpdateHours
+  $('language').value = opts.global.language
 
   for (const el of document.querySelectorAll('[data-default]')) {
     const k = el.dataset.default
@@ -148,6 +150,8 @@ for (const el of document.querySelectorAll('[data-global]')) {
     setTimeout(load, 300)
   })
 }
+for (const [code, name] of Object.entries(LANGS)) $('language').append(Object.assign(new Option(name, code), { lang: code }))
+$('language').addEventListener('change', async (e) => { await send({ type: 'setGlobal', patch: { language: e.target.value } }); location.reload() })
 $('listUpdateHours').addEventListener('change', (e) => send({ type: 'setGlobal', patch: { listUpdateHours: Number(e.target.value) } }))
 $('listSearch').addEventListener('input', renderLists)
 $('saveCustom').addEventListener('click', async () => {

@@ -1,5 +1,5 @@
 // The "Updates" card on the settings page.
-import { t, send } from '../ui/i18n.js'
+import { t, lang, send } from '../ui/i18n.js'
 import { RELEASES, canSelfUpdate, download, install, isOwnFolder, savedFolder, saveFolder, forgetFolder } from '../shared/updater.js'
 
 const $ = (id) => document.getElementById(id)
@@ -11,7 +11,7 @@ function render () {
   $('updateVersion').textContent = release
     ? `${t('updateAvailable')}: v${release.version} (${t('updateYours')}: v${state.version})`
     : `v${state.version}` + (state.checkedAt ? ` · ${t('updateLatest')}` : '')
-  $('updateChecked').textContent = state.checkedAt ? `${t('updateChecked')}: ${new Date(state.checkedAt).toLocaleString()}` : ''
+  $('updateChecked').textContent = state.checkedAt ? `${t('updateChecked')}: ${new Date(state.checkedAt).toLocaleString(lang)}` : ''
   const self = canSelfUpdate()
   $('installUpdate').hidden = !release || !self
   $('downloadUpdate').hidden = !release || self

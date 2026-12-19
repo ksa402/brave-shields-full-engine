@@ -105,7 +105,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Ask sites for their English version | — | ⚪ |
 | Back up, restore and reset settings | — | ✅ |
 
-The interface is in English and Arabic, following your browser.
+The interface speaks 30 languages and follows your browser. You can pick another one at the top of **Advanced settings**: العربية, Bahasa Indonesia, Čeština, Dansk, Deutsch, Ελληνικά, English, Español, فارسی, Français, עברית, हिन्दी, Italiano, 日本語, 한국어, Magyar, Nederlands, Norsk bokmål, Polski, Português (Brasil), Română, Русский, Suomi, Svenska, ไทย, Türkçe, Українська, Tiếng Việt, 简体中文 and 繁體中文. The names and descriptions of the filter lists stay in English. [Corrections are welcome.](CONTRIBUTING.md#translations)
 
 **Where to find it:** click the extension's icon for the current site, and **Advanced settings** there for everything else.
 

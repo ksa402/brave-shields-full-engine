@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.7] - 2026-12-19
+
+### Added
+- The panel, settings, right-click menu and element picker in 28 more languages, 30 in all. They follow your browser, or pick one at the top of Advanced settings.
+
 ## [0.8.6] - 2026-12-19
 
 ### Fixed

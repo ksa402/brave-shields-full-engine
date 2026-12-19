@@ -33,3 +33,4 @@ footer { flex-wrap: wrap; row-gap: 4px; }
 footer .muted { flex-basis: 100%; }
 .blocked a { color: var(--accent); text-decoration: none; }
 .blocked a:hover { text-decoration: underline; }
+[dir=rtl] .count[aria-expanded=false] .chev { transform: scaleX(-1); }

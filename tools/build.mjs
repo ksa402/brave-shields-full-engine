@@ -278,7 +278,6 @@ function plainEdition (dir) {
   const file = path.join(dir, 'manifest.json')
   const m = JSON.parse(fs.readFileSync(file, 'utf8'))
   m.name = 'Shields (Brave engine)'
-  m.description = 'An unofficial port of Brave Shields: Brave’s ad-block engine, lists and privacy features, with nothing added.'
   m.content_scripts = m.content_scripts.filter((c) => !c.js.some((f) => f.startsWith('twitch/')))
   if (m.browser_specific_settings) Object.assign(m.browser_specific_settings.gecko, { id: 'shields@ksa402.github.io', update_url: UPDATE_URL('brave') })
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
@@ -331,6 +330,20 @@ function firefoxPackage (dir) {
   m.browser_specific_settings = { gecko: { id: 'shields-plus@ksa402.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'], optional: ['browsingActivity', 'technicalAndInteraction'] }, update_url: UPDATE_URL('plus') } }
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
 }
+// The description browsers show on their extensions page, in their own file format
+function describe (dir, key) {
+  const locales = path.join(ext, 'ui', 'locales')
+  for (const f of fs.readdirSync(locales)) {
+    const to = path.join(dir, '_locales', f.replace('.json', '').replace('-', '_'))
+    fs.mkdirSync(to, { recursive: true })
+    fs.writeFileSync(path.join(to, 'messages.json'), JSON.stringify({ description: { message: JSON.parse(fs.readFileSync(path.join(locales, f), 'utf8'))[key] } }))
+  }
+  const file = path.join(dir, 'manifest.json')
+  const m = JSON.parse(fs.readFileSync(file, 'utf8'))
+  m.description = '__MSG_description__'
+  m.default_locale = 'en'
+  fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
+}
 console.log('> packages')
 copyFresh(ext, dist('plus-chromium-mv2'))
 standInFiles(dist('plus-chromium-mv2'))
@@ -342,6 +355,7 @@ for (const name of packages) {
 }
 for (const name of packages) {
   for (const edition of ['brave', 'plus']) {
+    describe(dist(`${edition}-${name}`), edition === 'plus' ? 'descPlus' : 'descBrave')
     fs.writeFileSync(path.join(dist(`${edition}-${name}`), 'shared', 'package.js'), `// Which download this is (written by tools/build.mjs)\nexport const PACKAGE = '${edition}-${name}'\n`)
   }
 }

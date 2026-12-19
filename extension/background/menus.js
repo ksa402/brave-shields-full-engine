@@ -1,6 +1,8 @@
 // Right-click menu: element picker and Brave's "Copy clean link".
 import { engine } from './engine.js'
 import { PLUS } from '../shared/edition.js'
+import { loadText } from '../shared/lang.js'
+import { settings } from './settings.js'
 import { PatternSet, toURL } from './urlpattern.js'
 
 // Brave's URL sanitizer: drops the parameters clean-urls.json lists for a site
@@ -19,12 +21,14 @@ const v2 = (fn) => new Promise((resolve, reject) => fn((r) => chrome.runtime.las
 
 export async function startPicker (tabId, mode, frameId = 0) {
   if (mode !== 'zap') mode = 'block'
+  const { t, dir } = await loadText(settings.global.language)
+  const setup = { mode, dir, text: Object.fromEntries(['pickHint', 'zapHint', 'match', 'block', 'cancel', 'wider', 'narrower', 'badSelector'].map((k) => [k, t(k, '{n}')])) }
   if (chrome.scripting) {
     const target = { tabId, frameIds: [frameId] }
-    await chrome.scripting.executeScript({ target, func: (m) => { self.__shieldsPickerMode = m }, args: [mode] })
+    await chrome.scripting.executeScript({ target, func: (s) => { self.__shieldsPicker = s }, args: [setup] })
     await chrome.scripting.executeScript({ target, files: ['content/picker.js'] })
   } else {
-    await v2((cb) => chrome.tabs.executeScript(tabId, { frameId, code: `self.__shieldsPickerMode=${JSON.stringify(mode)}` }, cb))
+    await v2((cb) => chrome.tabs.executeScript(tabId, { frameId, code: `self.__shieldsPicker=${JSON.stringify(setup)}` }, cb))
     await v2((cb) => chrome.tabs.executeScript(tabId, { frameId, file: 'content/picker.js' }, cb))
   }
 }
@@ -40,13 +44,13 @@ function copyText (text) {
   el.remove()
 }
 
-export function createMenus () {
-  const ar = (chrome.i18n.getUILanguage() || '').startsWith('ar')
+export async function createMenus () {
+  const { t } = await loadText(settings.global.language)
   const anywhere = ['page', 'image', 'video', 'link', 'frame']
   const items = [
-    ['block', ar ? 'حجب هذا العنصر…' : 'Block element…', anywhere],
-    ...(PLUS ? [['zap', ar ? 'إزالة عنصر مؤقتاً' : 'Remove element once', anywhere]] : []),
-    ['clean', ar ? 'نسخ رابط نظيف' : 'Copy clean link', ['link']]
+    ['block', t('pick') + '…', anywhere],
+    ...(PLUS ? [['zap', t('menuZap'), anywhere]] : []),
+    ['clean', t('menuClean'), ['link']]
   ]
   chrome.contextMenus.removeAll(() => {
     for (const [id, title, contexts] of items) {

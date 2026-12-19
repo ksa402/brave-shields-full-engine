@@ -1,3 +1,4 @@
+import { LANGS } from '../shared/lang.js'
 import { validSubscriptionUrl, MOVED_LISTS } from './lists.js'
 import { PLUS } from '../shared/edition.js'
 
@@ -45,6 +46,7 @@ export const GLOBAL_DEFAULTS = {
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
   customFilters: '', //           "Create custom filters"
   listUpdateHours: 24, //         How often lists and rules are updated, see LIST_HOURS
+  language: 'auto', //            Interface language: 'auto' or one of shared/lang.js
   lastListUpdate: 0
 }
 
@@ -122,8 +124,8 @@ class Settings {
   // Everything back to Brave's defaults. Custom filters and added lists are user
   // content: kept (added lists are switched off).
   async resetAll () {
-    const { customFilters, subscriptions, lastListUpdate } = this.global
-    this.global = { ...GLOBAL_DEFAULTS, lists: {}, customFilters, subscriptions, lastListUpdate }
+    const { customFilters, subscriptions, lastListUpdate, language } = this.global
+    this.global = { ...GLOBAL_DEFAULTS, lists: {}, customFilters, subscriptions, lastListUpdate, language }
     this.defaults = { ...SITE_DEFAULTS }
     this.sites = {}
     await this.save()
@@ -150,6 +152,7 @@ class Settings {
     const global = { ...GLOBAL_DEFAULTS, lastListUpdate: this.global.lastListUpdate }
     for (const [k, def] of Object.entries(GLOBAL_DEFAULTS)) if (typeof def === 'boolean' && typeof g[k] === 'boolean') global[k] = g[k]
     if (LIST_HOURS.includes(g.listUpdateHours)) global.listUpdateHours = g.listUpdateHours
+    if (Object.hasOwn(LANGS, g.language)) global.language = g.language
     if (typeof g.customFilters === 'string') global.customFilters = g.customFilters
     global.lists = Object.fromEntries(Object.entries(isObj(g.lists) ? g.lists : {}).filter(([, v]) => typeof v === 'boolean'))
     global.subscriptions = (Array.isArray(g.subscriptions) ? g.subscriptions : [])

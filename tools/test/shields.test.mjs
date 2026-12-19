@@ -130,6 +130,28 @@ ok('web pages cannot change settings')
 const clean = compileCleanRules(JSON.parse(fs.readFileSync(path.join(root, 'extension/data/clean-urls.json'), 'utf8')))
 assert.equal(cleanUrl('https://www.facebook.com/x?a=1&__tn__=z', clean), 'https://www.facebook.com/x?a=1')
 ok('copy clean link')
+{
+  const { LANGS, pickLang } = await imp('shared/lang.js')
+  const dir = path.join(root, 'extension', 'ui', 'locales')
+  const read = (c) => JSON.parse(fs.readFileSync(path.join(dir, `${c}.json`), 'utf8'))
+  const en = read('en')
+  assert.deepEqual(fs.readdirSync(dir).map((f) => f.replace('.json', '')).sort(), Object.keys(LANGS).sort())
+  for (const c of Object.keys(LANGS)) {
+    const text = read(c)
+    assert.deepEqual(Object.keys(text), Object.keys(en), c)
+    for (const [k, v] of Object.entries(text)) {
+      assert.ok(v && v === v.trim() && v.includes('{n}') === en[k].includes('{n}'), `${c} ${k}`)
+      for (const name of ['GitHub', 'Web3Forms', 'manifest.json', 'https://', 'uBlock Origin', 'example.com##.banner']) assert.equal(v.includes(name), en[k].includes(name), `${c} ${k} ${name}`)
+      if (k.startsWith('desc')) assert.ok(v.length <= 132, `${c} ${k}: Chrome refuses longer ones`)
+    }
+  }
+  // every text the pages and scripts ask for exists, and none is left over
+  const code = ['popup', 'options', 'pages', 'background', 'ui', 'content'].flatMap((d) => fs.readdirSync(path.join(root, 'extension', d)).filter((f) => /\.(js|html)$/.test(f)).map((f) => fs.readFileSync(path.join(root, 'extension', d, f), 'utf8'))).join('\n')
+  for (const [, k] of code.matchAll(/(?:data-i18n(?:-placeholder)?="|\bt\(')(\w+)/g)) assert.ok(en[k], `no text for ${k}`)
+  for (const k of Object.keys(en)) assert.ok(new RegExp(`['".]${k}\\b`).test(code) || /^desc/.test(k), `unused text ${k}`)
+  for (const [asked, browser, want] of [['auto', 'ar-SA', 'ar'], ['auto', 'pt-PT', 'pt-BR'], ['auto', 'zh-HK', 'zh-TW'], ['auto', 'zh', 'zh-CN'], ['auto', 'no', 'nb'], ['auto', 'sw', 'en'], ['ja', 'ar', 'ja'], ['constructor', 'de-AT', 'de'], [undefined, '', 'en']]) assert.equal(pickLang(asked, browser), want)
+}
+ok('every language is complete')
 
 // --- Google Search clean-up
 const { googleCss } = await imp('shared/google.js')

@@ -29,6 +29,10 @@ The `brave` edition contains only what Brave Shields does. Anything else belongs
 2. `npm run build && npm test`
 3. Note the change in `CHANGELOG.md`.
 
+## Translations
+
+The texts are in `extension/ui/locales`, one file per language, with `en.json` as the reference. Most were written by Claude and not checked by native speakers, so corrections are very welcome: edit the file and open a pull request. Keep `{n}` and product names as they are. For a new language, copy `en.json`, translate it and add its name to `extension/shared/lang.js`. `npm test` tells you if something is missing.
+
 ## After new lists
 
 `npm run import-brave-data` can bring patterns that are too long for Chrome. The end-to-end test in Chrome fails if so. Run it once with `UPDATE_REGEX=1`, which adds them to `mv3/regex-too-big.json`, and build again.

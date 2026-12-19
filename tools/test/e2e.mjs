@@ -182,6 +182,17 @@ function addBridge () {
       if (msg.type !== '__test') return
       const m = msg.m
       if (m.type === '__tab') return browser.tabs.query({}).then((ts) => ts.find((t) => t.url === m.url)?.id)
+      // tests can't open the extension's own pages in Firefox, but it can itself
+      if (m.type === '__page') return browser.tabs.create({ url: browser.runtime.getURL(m.page) }).then(async (tab) => {
+        let seen = null
+        for (let i = 0; i < 40 && seen?.title !== m.title; i++) {
+          await new Promise((resolve) => setTimeout(resolve, 100))
+          const doc = browser.extension.getViews({ type: 'tab' }).find((w) => w.location.href.includes(m.page))?.document
+          if (doc) seen = { title: doc.querySelector(m.at)?.textContent, dir: doc.documentElement.dir }
+        }
+        await browser.tabs.remove(tab.id)
+        return seen
+      })
       if (m.type === 'startPicker') return startPicker(m.tabId, m.mode).then(() => true, (e) => String(e))
       return handleShared(m, { url: browser.runtime.getURL('') })
     })`)
@@ -624,7 +635,54 @@ try {
     const issue = await until(() => hit('/issues/new')[0]?.url)
     const iu = issue && new URL(issue)
     check('the GitHub link opens a filled-in issue without the query string', iu?.hostname === 'github.com' && iu.searchParams.get('url') === 'https://news.example/ads' && iu.searchParams.get('package').startsWith(`${edition}-${pkg}`) && !issue.includes('secret'), issue)
-    await pop.close(); await q.close()
+    await pop.close()
+
+    // Every language: the right one shows, nothing is cut off or sticks out
+    const langs = fs.readdirSync(path.join(extDir, 'ui', 'locales')).map((f) => f.replace('.json', ''))
+    const wrong = []
+    const misfits = `(() => {
+      const w = document.documentElement.clientWidth
+      const out = [...document.querySelectorAll('body *')].filter((e) => {
+        const r = e.getBoundingClientRect()
+        if (!r.width || e.closest('#blockedList, #lists, .switch')) return false
+        return r.left < -1 || r.right > w + 1 || (e.scrollWidth > e.clientWidth + 1 && /^(BUTTON|SPAN|SUMMARY|LABEL|H1|H2|P|A|DIV)$/.test(e.tagName) && e.clientWidth)
+      }).map((e) => e.tagName + '.' + (e.dataset.i18n || e.id || e.className) + ': ' + e.textContent.trim().slice(0, 40))
+      const empty = [...document.querySelectorAll('[data-i18n]')].filter((e) => !e.textContent.trim()).map((e) => 'empty ' + e.dataset.i18n)
+      return [...new Set([...out, ...empty])].slice(0, 5)
+    })()`
+    for (const lang of langs) {
+      await msg({ type: 'setGlobal', patch: { language: lang } })
+      const text = JSON.parse(fs.readFileSync(path.join(extDir, 'ui', 'locales', `${lang}.json`), 'utf8'))
+      for (const [page, w, h, key] of [[`popup/popup.html?tab=${tid}`, 340, 1600, 'report'], ['options/options.html', 420, 5200, 'listsTitle']]) {
+        const t = await open(`chrome-extension://${id}/${page}`)
+        await t.send('Emulation.setScrollbarsHidden', { hidden: true })
+        await t.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
+        const there = await until(() => t.run(`document.documentElement.lang === '${lang}' && document.querySelector('[data-i18n=${key}]')?.textContent === ${JSON.stringify(text[key])} && !!(document.getElementById('engine') || document.getElementById('engineStatus')).textContent`))
+        await t.run(`for (const d of document.querySelectorAll('details')) d.open = true; document.getElementById('reportForm')?.removeAttribute('hidden')`)
+        const bad = await t.run(misfits)
+        const dir = await t.run('document.documentElement.dir')
+        if (!there || bad.length || dir !== (['ar', 'fa', 'he'].includes(lang) ? 'rtl' : 'ltr')) wrong.push([lang, page.split('/')[0], there, dir, bad])
+        if (process.env.LANGSHOTS) fs.writeFileSync(path.join(process.env.LANGSHOTS, `${page.split('/')[0]}-${lang}.png`), Buffer.from((await t.send('Page.captureScreenshot', {})).data, 'base64'))
+        await t.close()
+      }
+    }
+    await msg({ type: 'setGlobal', patch: { language: 'auto' } })
+    check(`panel and settings in ${langs.length} languages, with nothing cut off`, langs.length >= 30 && !wrong.length, JSON.stringify(wrong, null, 1))
+    await q.close()
+  }
+
+  if (ff) {
+    const shown = []
+    for (const [lang, dir] of [['ar', 'rtl'], ['pt-BR', 'ltr'], ['zh-TW', 'ltr']]) {
+      await msg({ type: 'setGlobal', patch: { language: lang } })
+      const text = JSON.parse(fs.readFileSync(path.join(extDir, 'ui', 'locales', `${lang}.json`), 'utf8'))
+      for (const [page, at, title] of [['options/options.html', 'h1', text.optionsTitle], ['popup/popup.html', '#openOptions', text.settings]]) {
+        const seen = await msg({ type: '__page', page, at, title })
+        shown.push(seen?.title === title && seen.dir === dir ? true : [lang, page, seen])
+      }
+    }
+    await msg({ type: 'setGlobal', patch: { language: 'auto' } })
+    check('panel and settings in other languages', shown.every((x) => x === true), shown)
   }
 
   if (process.env.SHOTS && !ff) {
