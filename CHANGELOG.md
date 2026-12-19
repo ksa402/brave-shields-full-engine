@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.3] - 2026-12-19
 
 ### Added
 - Choose how often filter lists update: every 1, 6, 12 or 24 hours. 24 stays the default, and **Update lists now** is still there.
