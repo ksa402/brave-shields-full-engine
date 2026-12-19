@@ -332,14 +332,20 @@ ok('scriptlets packaged for Chrome')
     assert.ok(page(`bank.example##+js(${rule})`, 1).injected_script.includes(call.split('(')[1]), rule + ' (control)')
   }
   const { StandIns, standInKey } = await imp('background/standins.js')
-  const st = new StandIns(); const noop = { name: 'a b.js', kind: { mime: 'application/javascript' }, content: 'eA==' }; st.load([noop, { name: 'x', kind: 'template', content: 'eA==' }])
+  const st = new StandIns(); const noop = { name: 'a b.js', kind: { mime: 'application/javascript' }, content: 'eA==' }; st.load([noop, { name: 'x', kind: { mime: 'text/plain' }, content: 'eQ==' }], ['a b.js'])
   const getURL = chrome.runtime.getURL; chrome.runtime.getURL = (p) => 'chrome-extension://me/' + p
   const own = st.address(standInKey(noop), 'script')
   assert.deepEqual([own, st.address(standInKey(noop), 'xmlhttprequest'), st.address('data:text/plain,other', 'script')], ['chrome-extension://me/redirects/a_b.js?' + st.secret, standInKey(noop), 'data:text/plain,other'])
   assert.deepEqual([own, own.slice(0, -1), 'chrome-extension://me/redirects/a_b.js'].map((url) => st.refuses({ url, type: 'script', initiator: 'https://x.com' })), [false, true, true])
   assert.deepEqual([['main_frame', 'https://x.com'], ['sub_frame', 'https://x.com'], ['script', 'chrome-extension://me']].map(([type, initiator]) => st.refuses({ url: 'chrome-extension://me/pages/https.html', type, initiator })), [false, true, false])
   chrome.runtime.getURL = getURL
-  ok('stand-ins open only with the secret')
+  for (const p of ['plus-chromium-mv2', 'brave-chromium-mv2', 'plus-firefox', 'brave-firefox']) {
+    const dir = path.join(root, 'dist', p); const files = fs.readdirSync(path.join(dir, 'redirects'))
+    assert.ok(files.length > 40 && files.length < 100 && files.length === JSON.parse(fs.readFileSync(path.join(dir, 'data/standins.json'), 'utf8')).length && files.includes('noop.js'), p)
+    assert.ok(!files.some((f) => /^trusted|vaft/.test(f)), p)
+    if (p.endsWith('firefox')) for (const f of files) assert.ok(!/\.(inner|outer)HTML\s*=|insertAdjacentHTML|\beval\s*\(/.test(fs.readFileSync(path.join(dir, 'redirects', f), 'utf8')), f)
+  }
+  ok('stand-ins open only with the secret, and only the needed ones are packaged')
   const { downloadList } = await imp('background/lists.js')
   const fetched = []; const keep = globalThis.fetch
   globalThis.fetch = async (u) => { fetched.push(String(u)); return new Response('[Adblock Plus 2.0]\n! Title: x\n!#include http://[bad\n!#include list.txt\n!#include https://other.example/a.txt\n' + Array.from({ length: 300 }, (_, i) => `!#include part${i}.txt`).join('\n') + '\n||ads.example^\n') }

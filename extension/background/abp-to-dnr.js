@@ -127,8 +127,14 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
   let pattern = line
   let optStr = ''
   const isRegex = (s) => s.length > 2 && s.startsWith('/') && s.endsWith('/')
-  const dollar = line.lastIndexOf('$')
-  if (dollar >= 0) {
+  // /regex/$options: an option can hold slashes and a $ of its own, like header=x:/^y$/
+  const start = line.startsWith('@@/') ? 2 : line.startsWith('/') ? 0 : -1
+  const split = start < 0 ? -1 : [...line.matchAll(/\/\$(?=~?[a-z0-9_-]+(?:[=,]|$))/gi)].find((m) => m.index > start)?.index ?? -1
+  const dollar = split >= 0 ? split + 1 : line.lastIndexOf('$')
+  if (split >= 0) {
+    pattern = line.slice(0, dollar)
+    optStr = line.slice(dollar + 1)
+  } else if (dollar >= 0) {
     const before = line.slice(0, dollar)
     const after = line.slice(dollar + 1)
     // Don't treat a '$' inside a regex literal without options as an option delimiter
@@ -460,6 +466,7 @@ export function convertFilterList (text, {
   mode = 'all',
   redirectMap = {},
   standInData = null,
+  tooBig = null,
   priorityOffset = 0,
   mergeDomains = true,
   domainChunkSize = 1000,
@@ -477,6 +484,7 @@ export function convertFilterList (text, {
     if (bad.size && bad.has(canonical(line))) { skipped++; continue }
     const rule = convertFilterLine(line, { mode, redirectMap, priorityOffset })
     if (!rule) { skipped++; continue }
+    if (rule.condition.regexFilter && tooBig?.has(rule.condition.regexFilter)) { skipped++; continue }
     const parts = hideExtensionAddress(rule, standInData)
     if (rule.condition.regexFilter && regexCount + parts.length > maxRegex) { skipped++; continue }
     const key = JSON.stringify(rule)

@@ -44,6 +44,10 @@ ok('priority ordering: block < allow < important')
 // 4. $redirect, $removeparam, $csp
 const redir = convertFilterLine('||gtm.com/gtm.js$script,redirect=noopjs', { redirectMap: { noopjs: '/redirects/noop.js' } })
 assert.deepEqual(redir.action, { type: 'redirect', redirect: { extensionPath: '/redirects/noop.js' } })
+// options with slashes of their own belong to the options
+for (const l of ['/^https:\\/\\/a\\.com\\/x$/$script,3p,header=etag:/^W\\/"[0-9a-f]{32}"$/', '/a\\/b$/$script,1p,ipaddress=/^1\\.2\\.3$/', '@@/a\\/b/$script,replace=/x$/y/']) assert.equal(convertFilterLine(l), null, l)
+for (const [l, re] of [['/^https:\\/\\/a\\.com\\/x$/$script,domain=b.com', '^https:\\/\\/a\\.com\\/x$'], ['@@/a\\/b$/$script', 'a\\/b$'], ['/ads\\/[0-9]+$/', 'ads\\/[0-9]+$']]) assert.equal(convertFilterLine(l).condition.regexFilter, re, l)
+assert.equal(convertFilterList('/big[0-9]{9}/$script\n/ok[0-9]/$script', { tooBig: new Set(['big[0-9]{9}']) }).rules.length, 1)
 {
   const of = (line) => convertFilterList(line, { redirectMap: { 'a.txt': '/redirects/a.txt', 'big.js': '/redirects/big.js' }, standInData: { '/redirects/a.txt': 'data:text/plain,x' } }).rules.map((r) => [r.action.redirect?.extensionPath || r.action.redirect?.url || r.action.type, r.condition.resourceTypes || r.condition.excludedResourceTypes])
   assert.deepEqual(of('||a.com^$xmlhttprequest,redirect=a.txt'), [['data:text/plain,x', ['xmlhttprequest']]])

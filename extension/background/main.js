@@ -480,7 +480,7 @@ standIns.listen()
 ;(async () => {
   await settings.load()
   await engine.init()
-  standIns.load(JSON.parse(await (await fetch(chrome.runtime.getURL('data/resources.json'))).text()))
+  standIns.load(...await Promise.all(['data/resources.json', 'data/standins.json'].map(async (f) => (await fetch(chrome.runtime.getURL(f))).json())))
   loaded()
   forget.start()
   await loadData()

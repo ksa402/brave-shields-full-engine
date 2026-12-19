@@ -142,7 +142,7 @@ The extension has no server, no analytics and no account. It never sends anyone 
 | Permission | What for |
 |---|---|
 | Read and change data on all websites | Blocking requests, hiding ads and protecting your fingerprint have to happen on every page |
-| `webRequest`, `declarativeNetRequest` | Blocking and redirecting requests |
+| `webRequest`, `webRequestBlocking`, `declarativeNetRequest`, `declarativeNetRequestFeedback` | Blocking and redirecting requests, and counting them |
 | `webNavigation`, `tabs` | Knowing which site a tab shows, for per-site settings, the counter and popunders |
 | `scripting` | Running the protections inside pages (MV3) |
 | `browsingData` | Forgetting the sites you chose |
@@ -161,7 +161,7 @@ Your settings stay on your device. Found a security problem? See [SECURITY.md](S
 | | `chromium-mv2`, `firefox` | `chromium-mv3` |
 |---|---|---|
 | Who decides on a request | `adblock-rust`, live | Chrome, from converted rules |
-| Rules applied | All | Those Chrome's rule format can express. `redirect-rule` without a specific address and some rare options are skipped |
+| Rules applied | All | Those Chrome's rule format can express. `redirect-rule` without a specific address, about 60 very long patterns and some rare options are skipped |
 | New list rules between releases | All | Additions are applied. A rule **removed** upstream stays until the next release |
 | Very large extra lists | Full | Cut at Chrome's limit of 30,000 added rules. The settings page tells you when that happens |
 | Cosmetic filtering, scriptlets, farbling | Same | Same |

@@ -29,6 +29,10 @@ The `brave` edition contains only what Brave Shields does. Anything else belongs
 2. `npm run build && npm test`
 3. Note the change in `CHANGELOG.md`.
 
+## After new lists
+
+`npm run import-brave-data` can bring patterns that are too long for Chrome. The end-to-end test in Chrome fails if so. Run it once with `UPDATE_REGEX=1`, which adds them to `mv3/regex-too-big.json`, and build again.
+
 ## Security problems
 
 Please follow [SECURITY.md](SECURITY.md) instead of opening an issue with the details.

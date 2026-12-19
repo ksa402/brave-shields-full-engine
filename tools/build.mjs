@@ -186,6 +186,8 @@ if (!mv2Only) {
   // Chrome accepts 1000 regex rules over all enabled static rulesets
   let regexUsed = 0
   const regexBudget = () => 950 - regexUsed
+  // Patterns over Chrome's 2 KB limit. Only a browser can tell: see tools/test/e2e.mjs
+  const tooBig = new Set(JSON.parse(fs.readFileSync(path.join(mv3Src, 'regex-too-big.json'), 'utf8')))
   const trackRedirects = (rules) => {
     for (const r of rules) {
       if (r.condition.regexFilter) regexUsed++
@@ -205,10 +207,10 @@ if (!mv2Only) {
 
     if (entry.first_party_protections) {
       const std = convertFilterList(text, {
-        startId: 1, allowStartId: 500000, mode: 'standard-default', redirectMap: redirectMapAll, standInData, priorityOffset: LIST_PRIORITY, maxRegex: regexBudget()
+        startId: 1, allowStartId: 500000, mode: 'standard-default', redirectMap: redirectMapAll, standInData, tooBig, priorityOffset: LIST_PRIORITY, maxRegex: regexBudget()
       })
       const agg = convertFilterList(text, {
-        startId: 1, allowStartId: 500000, mode: 'aggressive-1p', redirectMap: redirectMapAll, standInData, maxRegex: 0
+        startId: 1, allowStartId: 500000, mode: 'aggressive-1p', redirectMap: redirectMapAll, standInData, tooBig, maxRegex: 0
       })
       const stdId = baseId + '_std'
       const aggId = baseId + '_1p'
@@ -224,7 +226,7 @@ if (!mv2Only) {
       totalRawRules += std.rawCount + agg.rawCount
     } else {
       const all = convertFilterList(text, {
-        startId: 1, allowStartId: 500000, mode: 'all', redirectMap: redirectMapAll, standInData, priorityOffset: LIST_PRIORITY, maxRegex: regexBudget()
+        startId: 1, allowStartId: 500000, mode: 'all', redirectMap: redirectMapAll, standInData, tooBig, priorityOffset: LIST_PRIORITY, maxRegex: regexBudget()
       })
       const stdId = baseId
       fs.writeFileSync(path.join(rulesetsDir, stdId + '.json'), JSON.stringify(all.rules))
@@ -281,16 +283,27 @@ function plainEdition (dir) {
   if (m.browser_specific_settings) Object.assign(m.browser_specific_settings.gecko, { id: 'shields@ksa402.github.io', update_url: UPDATE_URL('brave') })
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
 }
-// Stand-in files for the packages that run the engine live (background/standins.js)
-function standInFiles (dir) {
+// Stand-in files for the packages that run the engine live (background/standins.js).
+// Only the ones the packaged lists ask for: any other still works as a data: address.
+// So do those with code Mozilla's check objects to, left out of the Firefox package.
+const OBJECTIONABLE = /\.(inner|outer)HTML\s*=|insertAdjacentHTML|\beval\s*\(|new Function|document\.write/
+function standInFiles (dir, skip = () => false) {
+  const asked = new Set()
+  const lists = path.join(ext, 'data', 'lists')
+  for (const f of fs.readdirSync(lists).filter((f) => f.endsWith('.txt'))) for (const m of fs.readFileSync(path.join(lists, f), 'utf8').matchAll(/redirect(?:-rule)?=([\w.-]+)/g)) asked.add(m[1].replace(/\.js$/, ''))
   const to = path.join(dir, 'redirects')
   fs.mkdirSync(to, { recursive: true })
+  const names = []
   for (const r of JSON.parse(fs.readFileSync(path.join(ext, 'data', 'resources.json'), 'utf8'))) {
-    if (!r.kind?.mime || !r.content) continue
+    if (!r.kind?.mime || !r.content || ![r.name, ...(r.aliases || [])].some((n) => asked.has(n.replace(/\.js$/, '')))) continue
+    const content = Buffer.from(r.content, 'base64')
+    if (skip(content.toString())) continue
     const file = path.join(to, standInFile(r.name))
     if (fs.existsSync(file)) throw new Error(`two stand-ins called ${r.name}`)
-    fs.writeFileSync(file, Buffer.from(r.content, 'base64'))
+    fs.writeFileSync(file, content)
+    names.push(r.name)
   }
+  fs.writeFileSync(path.join(dir, 'data', 'standins.json'), JSON.stringify(names))
 }
 
 // Where a signed Firefox package looks for its next version
@@ -299,7 +312,7 @@ const UPDATE_URL = (edition) => `https://raw.githubusercontent.com/ksa402/brave-
 // Firefox: the MV2 build plus firefox/compat.js in front of every script
 function firefoxPackage (dir) {
   copyFresh(ext, dir)
-  standInFiles(dir)
+  standInFiles(dir, (code) => OBJECTIONABLE.test(code))
   fs.copyFileSync(path.join(root, 'firefox', 'compat.js'), path.join(dir, 'shared', 'compat.js'))
   for (const f of ['background.html', 'popup/popup.html', 'options/options.html', 'pages/blocked.html', 'pages/https.html']) {
     const file = path.join(dir, f)

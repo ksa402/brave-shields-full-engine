@@ -289,6 +289,18 @@ try {
   if (opts.engine.missing.length) throw new Error('lists missing: ' + opts.engine.missing)
   console.log(`# ${edition} ${pkg}: ${await ui.run('navigator.userAgent.match(/(Chrome|Firefox)\\/\\S+/)[0]')}, ${opts.engine.lists} lists`)
   if (mode === 'mv3') check('static rulesets and settings rules are active', await until(async () => (await ui.run('chrome.declarativeNetRequest.getEnabledRulesets()')).length >= 8 && (await ui.run('chrome.declarativeNetRequest.getDynamicRules()')).length >= 6, 20000))
+  if (mode === 'mv3') {
+    // Chrome skips patterns over its size limit with a warning on the extensions page.
+    // UPDATE_REGEX=1 writes them to mv3/regex-too-big.json for the build (after new lists).
+    const patterns = [...new Set(MANIFEST.declarative_net_request.rule_resources.flatMap((r) => JSON.parse(fs.readFileSync(path.join(extDir, r.path), 'utf8'))).filter((r) => r.condition.regexFilter).map((r) => JSON.stringify([r.condition.regexFilter, !!r.condition.isUrlFilterCaseSensitive])))].map((x) => JSON.parse(x))
+    const big = await ui.run(`Promise.all(${JSON.stringify(patterns)}.map(async ([regex, isCaseSensitive]) => (await chrome.declarativeNetRequest.isRegexSupported({ regex, isCaseSensitive })).isSupported ? null : regex)).then((l) => l.filter(Boolean))`)
+    if (process.env.UPDATE_REGEX) {
+      const file = path.join(root, 'mv3', 'regex-too-big.json')
+      fs.writeFileSync(file, JSON.stringify([...new Set([...JSON.parse(fs.readFileSync(file, 'utf8')), ...big])].sort(), null, 1) + '\n')
+      console.log(`${big.length} patterns added; build again`); await drv.quit().catch(() => {}); process.exit(0)
+    }
+    check('Chrome accepts every packaged pattern', !big.length, big.slice(0, 3))
+  }
   const site = (host, patch) => msg({ type: 'setSite', host, patch })
   // everything the test changes is undone by this between groups
   const reset = async () => { await msg({ type: 'resetAll' }); await msg({ type: 'setGlobal', patch: { customFilters: '' } }) }

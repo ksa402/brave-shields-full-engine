@@ -16,8 +16,9 @@ export class StandIns {
     this.secret = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
   }
 
-  load (resources) {
-    for (const r of resources) if (r.kind?.mime && r.content) this.files.set(standInKey(r), standInFile(r.name))
+  load (resources, packaged) {
+    const names = new Set(packaged)
+    for (const r of resources) if (names.has(r.name)) this.files.set(standInKey(r), standInFile(r.name))
   }
 
   address (data, type) {

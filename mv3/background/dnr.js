@@ -285,7 +285,10 @@ export class DnrManager {
         } else all.push(...convertFilterList(added, { ...opts, priorityOffset: LIST_PRIORITY }).rules)
       }
     }
-    const { kept, dropped } = withinLimits(all, {
+    // Ask first: a pattern over Chrome's size limit would be refused with a warning
+    const fits = await Promise.all(all.map(async ({ condition: c }) => !c.regexFilter || (await DNR.isRegexSupported({ regex: c.regexFilter, isCaseSensitive: !!c.isUrlFilterCaseSensitive })).isSupported))
+    const usable = all.filter((_, i) => fits[i])
+    const { kept, dropped } = withinLimits(usable, {
       total: (DNR.MAX_NUMBER_OF_DYNAMIC_RULES || 30000) - RESERVED_FOR_SETTINGS,
       unsafe: (DNR.MAX_NUMBER_OF_UNSAFE_DYNAMIC_RULES || 5000) - RESERVED_FOR_SETTINGS,
       regex: (DNR.MAX_NUMBER_OF_REGEX_RULES || 1000) - 500
@@ -294,7 +297,7 @@ export class DnrManager {
     let other = ALLOW_ID
     const rules = kept.map((r) => ({ ...r, id: r.action.type === 'block' || isStandIn(r.action) ? block++ : other++ }))
     const rejected = await this.replace((i) => i < SETTINGS_ID, rules)
-    this.engine.status = { ...this.engine.status, dynamicRules: rules.length - rejected, droppedRules: dropped + rejected }
+    this.engine.status = { ...this.engine.status, dynamicRules: rules.length - rejected, droppedRules: dropped + rejected + all.length - usable.length }
   }
 
   async twitch () {

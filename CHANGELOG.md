@@ -3,6 +3,13 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.6] - 2026-12-19
+
+### Fixed
+- Chrome: a few filter rules with complicated options were read as one long pattern that never matched.
+- Chrome: patterns over its size limit are left out, so the extensions page no longer shows a warning about skipped rules. Chrome never used them.
+- MV2 and Firefox: the packages only hold the stand-in files that lists use, 70 or so instead of 255.
+
 ## [0.8.5] - 2026-12-19
 
 ### Security
@@ -18,7 +25,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - MV2 and Firefox: the harmless files that lists put in place of blocked ad scripts were refused by sites with a strict policy, YouTube among them, and partly by Firefox in general. Sites should break less often and notice blocking less.
 
 ### Added
-- [SECURITY.md](SECURITY.md), and a section in the README on privacy and permissions.
+- [SECURITY.md](https://github.com/ksa402/brave-shields-full-engine/blob/main/SECURITY.md), and a section in the README on privacy and permissions.
 
 ## [0.8.4] - 2026-12-19
 
