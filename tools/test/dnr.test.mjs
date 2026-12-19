@@ -44,6 +44,13 @@ ok('priority ordering: block < allow < important')
 // 4. $redirect, $removeparam, $csp
 const redir = convertFilterLine('||gtm.com/gtm.js$script,redirect=noopjs', { redirectMap: { noopjs: '/redirects/noop.js' } })
 assert.deepEqual(redir.action, { type: 'redirect', redirect: { extensionPath: '/redirects/noop.js' } })
+{
+  const of = (line) => convertFilterList(line, { redirectMap: { 'a.txt': '/redirects/a.txt', 'big.js': '/redirects/big.js' }, standInData: { '/redirects/a.txt': 'data:text/plain,x' } }).rules.map((r) => [r.action.redirect?.extensionPath || r.action.redirect?.url || r.action.type, r.condition.resourceTypes || r.condition.excludedResourceTypes])
+  assert.deepEqual(of('||a.com^$xmlhttprequest,redirect=a.txt'), [['data:text/plain,x', ['xmlhttprequest']]])
+  assert.deepEqual(of('||a.com^$script,redirect=big.js'), [['/redirects/big.js', ['script']]])
+  assert.deepEqual(of('||a.com^$script,xmlhttprequest,redirect=big.js'), [['/redirects/big.js', ['script']], ['block', ['xmlhttprequest']]])
+  const any = of('||a.com/x$redirect=a.txt'); assert.ok(any.length === 2 && any[0][1].includes('xmlhttprequest') && any[0][1].includes('main_frame') && any[1][0].startsWith('data:'))
+}
 assert.deepEqual(redir.condition.resourceTypes, ['script'])
 
 const remp = convertFilterLine('||example.com^$removeparam=utm_source')

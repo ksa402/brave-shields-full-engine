@@ -55,7 +55,7 @@ const RES_REPO = 'https://raw.githubusercontent.com/brave/adblock-resources/mast
 // resource file doesn't mark them, so any list could use them: require the
 // permission Brave's catalog gives to its own lists (permission_mask 1).
 export function markTrusted (json) {
-  return JSON.stringify(JSON.parse(json).map((r) => [r.name, ...(r.aliases || [])].some((n) => /^trusted-/.test(n)) ? { ...r, permission: (r.permission || 0) | 1 } : r))
+  return JSON.stringify(JSON.parse(json).map((r) => [r.name, ...(r.aliases || [])].some((n) => /^trusted[-_]/.test(n)) ? { ...r, permission: (r.permission || 0) | 1 } : r))
 }
 
 export function mergeResources (base, overlay) {

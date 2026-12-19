@@ -2,7 +2,7 @@
   "manifest_version": 2,
   "name": "Shields Plus (Brave engine)",
   "short_name": "Shields",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "An unofficial port of Brave Shields with extras: popunder and Twitch ad blocking, and optional tools from other blockers.",
   "minimum_chrome_version": "110",
   "background": {
@@ -73,7 +73,7 @@
   "content_security_policy": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'",
   "web_accessible_resources": [
     "pages/*",
-    "ui/*"
+    "redirects/*"
   ],
   "homepage_url": "https://github.com/ksa402/brave-shields-full-engine",
   "author": "ksa402"

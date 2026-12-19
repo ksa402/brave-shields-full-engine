@@ -93,6 +93,8 @@ export async function downloadList (url, depth = 0, seen = new Set()) {
   seen.add(url)
   const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' })
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
+  // a redirect must not end on an address anyone on the network could change
+  if (url.startsWith('https:') && r.url && !r.url.startsWith('https:')) throw new Error(`${url}: redirected to an unencrypted address`)
   const raw = await r.text()
   if (raw.length > MAX_LIST_BYTES) throw new Error(`${url}: list is too large`)
   if (!looksLikeList(raw)) throw new Error(`${url}: not a filter list`)

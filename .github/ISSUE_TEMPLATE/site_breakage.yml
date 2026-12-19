@@ -1,6 +1,6 @@
 name: Site breakage
 description: A site doesn't work, or an ad isn't blocked
-labels: [site-breakage]
+labels: [bug]
 body:
   - type: markdown
     attributes:
@@ -33,7 +33,7 @@ body:
     id: package
     attributes:
       label: Package and version
-      placeholder: plus-chromium-mv3 v0.6.0
+      placeholder: plus-chromium-mv3 v0.8.5
     validations:
       required: true
   - type: input

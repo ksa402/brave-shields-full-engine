@@ -26,25 +26,31 @@ const CHAIN_WINDOW_MS = 10000 // how long a new tab's redirects are checked
 
 // ---------------------------------------------------------------- $popup ---
 // JavaScript's regular expressions can take forever on patterns like (a+)+, and
-// any list can bring one. For lists that don't come with Brave: refuses a repeated group that itself repeats or has
-// alternatives, and patterns with too many open-ended parts.
+// any list can bring one. For lists that don't come with Brave: refuses a group
+// that repeats without limit and itself repeats or has alternatives, and patterns
+// with too many choices to try, however they're written: (a|a){30}, or 30 groups.
 export function slowPattern (source) {
-  const OPEN = /^(?:[*+]|\{\d*,\d*\})/
-  const groups = [{ loose: false }]
+  const groups = [{ loose: false, choices: 0 }]
   let open = 0
   for (let i = 0; i < source.length; i++) {
     const c = source[i]
     const group = groups.at(-1)
     let closed = null
     if (c === '\\') i++
-    else if (c === '[') { while (++i < source.length && source[i] !== ']') if (source[i] === '\\') i++ } else if (c === '(') { groups.push({ loose: false }); continue } else if (c === '|') { group.loose = true; continue } else if (c === ')' && groups.length > 1) closed = groups.pop()
-    const repeat = OPEN.exec(source.slice(i + 1, i + 16))
-    if (repeat) {
+    else if (c === '[') { while (++i < source.length && source[i] !== ']') if (source[i] === '\\') i++ } else if (c === '(') { groups.push({ loose: false, choices: 0 }); continue } else if (c === '|') { group.loose = true; group.choices++; continue } else if (c === ')' && groups.length > 1) closed = groups.pop()
+    const repeat = /^(?:([*+?])|\{(\d*)(,?)(\d*)\})/.exec(source.slice(i + 1, i + 16))
+    const unlimited = repeat && (repeat[1] ? repeat[1] !== '?' : repeat[3] && !repeat[4])
+    const times = !repeat || repeat[1] ? 1 : Number(repeat[4] || repeat[2] || 1)
+    const outer = groups.at(-1)
+    if (repeat) i += repeat[0].length
+    if (unlimited) {
       if (closed?.loose) return true
       open++
-      i += repeat[0].length
     }
-    if (repeat || closed?.loose) groups.at(-1).loose = true
+    const varies = repeat && (repeat[1] || repeat[3])
+    if (closed) outer.choices += (closed.choices + (varies && closed.loose ? 1 : 0)) * times
+    if (varies || closed?.loose) outer.loose = true
+    if (outer.choices > 16) return true
   }
   return open > 12
 }

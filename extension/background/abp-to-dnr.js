@@ -437,12 +437,29 @@ export function removeParamRules (names, condition, priority) {
  * (cutting rule count by ~5x to stay comfortably inside Chrome's static quota),
  * deduplicates identical rules, and assigns sequential IDs starting at `startId`.
  */
+// A page can see where a fetch was answered from, and an unpacked extension's
+// address is different on every computer. So fetch and XHR get the stand-in's
+// content itself (or a plain block, when it's big) and everything else the file.
+export const isStandIn = (action) => action.type === 'redirect' && !!(action.redirect?.extensionPath || action.redirect?.url?.startsWith('data:'))
+export function hideExtensionAddress (rule, standInData) {
+  const file = rule.action.redirect?.extensionPath
+  if (!file || !standInData) return [rule]
+  const { resourceTypes: types, excludedResourceTypes: except, ...condition } = rule.condition
+  if (types ? !types.includes('xmlhttprequest') : except?.includes('xmlhttprequest')) return [rule]
+  const data = standInData[file]
+  const answer = { ...rule, action: data ? { type: 'redirect', redirect: { url: data } } : { type: 'block' }, condition: { ...condition, resourceTypes: ['xmlhttprequest'] } }
+  if (types?.length === 1) return [answer]
+  const rest = types ? { resourceTypes: types.filter((t) => t !== 'xmlhttprequest') } : { excludedResourceTypes: [...(except || ['main_frame']), 'xmlhttprequest'] }
+  return [{ ...rule, condition: { ...condition, ...rest } }, answer]
+}
+
 export function convertFilterList (text, {
   startId = 1,
   allowStartId = null,
   maxRules = Infinity,
   mode = 'all',
   redirectMap = {},
+  standInData = null,
   priorityOffset = 0,
   mergeDomains = true,
   domainChunkSize = 1000,
@@ -460,12 +477,13 @@ export function convertFilterList (text, {
     if (bad.size && bad.has(canonical(line))) { skipped++; continue }
     const rule = convertFilterLine(line, { mode, redirectMap, priorityOffset })
     if (!rule) { skipped++; continue }
-    if (rule.condition.regexFilter && regexCount >= maxRegex) { skipped++; continue }
+    const parts = hideExtensionAddress(rule, standInData)
+    if (rule.condition.regexFilter && regexCount + parts.length > maxRegex) { skipped++; continue }
     const key = JSON.stringify(rule)
     if (seen.has(key)) continue
     seen.add(key)
-    if (rule.condition.regexFilter) regexCount++
-    rawRules.push(rule)
+    if (rule.condition.regexFilter) regexCount += parts.length
+    rawRules.push(...parts)
   }
 
   let finalRules = rawRules
@@ -513,7 +531,7 @@ export function convertFilterList (text, {
   let nonBlockId = allowStartId
   for (const r of finalRules) {
     if (rules.length >= maxRules) break
-    const isBlockLike = r.action.type === 'block' || (r.action.type === 'redirect' && !!r.action.redirect?.extensionPath)
+    const isBlockLike = r.action.type === 'block' || isStandIn(r.action)
     const nextId = (nonBlockId !== null && !isBlockLike) ? nonBlockId++ : id++
     rules.push({ id: nextId, ...r })
   }

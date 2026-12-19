@@ -124,6 +124,34 @@ The interface is in English and Arabic, following your browser.
 <img src="docs/images/settings-plus.png" width="640" alt="Settings page of the Plus edition">
 </details>
 
+## Privacy and permissions
+
+The extension has no server, no analytics and no account. It never sends anyone the sites you visit.
+
+**What it connects to:**
+
+| What | When | What the other side sees |
+|---|---|---|
+| The sources of your filter lists, for example EasyList, uBlock Origin and GitHub | Every 24 hours, or as you set it | Your IP address, like any download |
+| Brave's rule files on GitHub | Along with the lists | Your IP address |
+| This project's releases on GitHub | Once a day, can be turned off | Your IP address |
+| Web3Forms, for site reports | Only when you press **Send** | [What the report holds](#notes-on-a-few-of-these) and your IP address |
+
+**Why it asks for so much:**
+
+| Permission | What for |
+|---|---|
+| Read and change data on all websites | Blocking requests, hiding ads and protecting your fingerprint have to happen on every page |
+| `webRequest`, `declarativeNetRequest` | Blocking and redirecting requests |
+| `webNavigation`, `tabs` | Knowing which site a tab shows, for per-site settings, the counter and popunders |
+| `scripting` | Running the protections inside pages (MV3) |
+| `browsingData` | Forgetting the sites you chose |
+| `contentSettings`, `privacy` | The browser's own cookie, script and privacy switches |
+| `storage`, `unlimitedStorage`, `alarms` | Keeping your settings and lists, and updating them |
+| `contextMenus`, `clipboardWrite` | "Block element" and "Copy clean link" in the right-click menu |
+
+Your settings stay on your device. Found a security problem? See [SECURITY.md](SECURITY.md).
+
 ## How it compares
 
 ### Packages
@@ -200,6 +228,7 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 ## Limitations
 
 - **The `brave` edition is as close as an extension can get, not identical.** Not ported: CNAME uncloaking, font and Web Worker farbling, the localhost-access permission, Shred. Farbled numbers come from a different random generator than Brave's, so they behave the same but aren't the same values.
+- **Stand-ins.** Some lists answer a blocked request with a harmless file. For requests made by scripts (`fetch`, XHR), strict sites and Firefox can refuse it, and the page sees a failed request instead.
 - **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
@@ -242,4 +271,4 @@ Licenses for everything included are in [NOTICE.md](NOTICE.md).
 
 ## License
 
-[MPL-2.0](LICENSE), like `brave-core` and `adblock-rust`. Bundled lists and resources keep their own licenses.
+The source code of this project is under [MPL-2.0](LICENSE), like `brave-core` and `adblock-rust`. Bundled lists and resources keep their own licenses. Some of them, like uBlock Origin's scriptlets, are GPLv3, so the finished packages as a whole are distributed under the terms of the [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html).

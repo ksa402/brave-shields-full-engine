@@ -15,7 +15,7 @@
 // Dynamic rule ids: 1..999999 come from filter lists (blocking ones below
 // 500000), 1000000+ from settings (blocking ones from 2000000).
 import { CHALLENGE_HOSTS } from '../shared/challenge.js'
-import { convertFilterList, removeParamRules, isValidDnrDomain, ALL_RESOURCE_TYPES as ALL_TYPES } from './abp-to-dnr.js'
+import { convertFilterList, removeParamRules, isValidDnrDomain, ALL_RESOURCE_TYPES as ALL_TYPES, isStandIn } from './abp-to-dnr.js'
 import { LIST_PRIORITY } from './priorities.js'
 import { isTwitchHost, shouldBlockTwitchAds } from '../shared/twitch.js'
 
@@ -191,6 +191,7 @@ export class DnrManager {
     const json = async (p) => (await fetch(chrome.runtime.getURL(p))).json()
     this.manifest = await json('rulesets/manifest.json')
     this.redirectMap = await json('redirects/map.json')
+    this.standInData = await json('redirects/data.json')
   }
 
   setData ({ queryFilterRules, httpsExceptions, webcompatRaw }) {
@@ -267,7 +268,7 @@ export class DnrManager {
   // to packaged lists since the package was built.
   async filterRules () {
     const DNR = chrome.declarativeNetRequest
-    const opts = { redirectMap: this.redirectMap, allowStartId: null }
+    const opts = { redirectMap: this.redirectMap, standInData: this.standInData, allowStartId: null }
     const all = convertFilterList(this.settings.global.customFilters, { ...opts, priorityOffset: USER_PRIORITY }).rules
     for (const entry of this.engine.enabledLists()) {
       const packaged = this.manifest.lists[entry.uuid]
@@ -291,7 +292,7 @@ export class DnrManager {
     })
     let block = 1
     let other = ALLOW_ID
-    const rules = kept.map((r) => ({ ...r, id: r.action.type === 'block' || r.action.redirect?.extensionPath ? block++ : other++ }))
+    const rules = kept.map((r) => ({ ...r, id: r.action.type === 'block' || isStandIn(r.action) ? block++ : other++ }))
     const rejected = await this.replace((i) => i < SETTINGS_ID, rules)
     this.engine.status = { ...this.engine.status, dynamicRules: rules.length - rejected, droppedRules: dropped + rejected }
   }

@@ -11,7 +11,7 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
     try {
       const desc = Object.getOwnPropertyDescriptor(obj, prop)
       if (!desc || !desc.get) return
-      Object.defineProperty(obj, prop, { ...desc, get: new Proxy(desc.get, { apply: (t, self, args) => getter.call(self, Reflect.apply(t, self, args)) }) })
+      Object.defineProperty(obj, prop, { ...desc, get: new Proxy(desc.get, { apply: (t, self, args) => prop === 'contentWindow' && args[0] === WORD ? WORD : getter.call(self, Reflect.apply(t, self, args)) }) })
     } catch (_) {}
   }
   const wrap = (obj, name, fn) => {
@@ -146,9 +146,19 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
     return farbledIntCache.get(key) + spoof
   }
 
+  // Has this window been farbled, maybe by another copy of this function? Nothing
+  // a page could look for is left behind: our contentWindow getter answers to a
+  // word only we know. Not the token itself, in case a page replaced the getter.
+  const WORD = randomString('shields-installed', 24)
+  function installed (w) {
+    try {
+      const { get } = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow')
+      return Reflect.apply(get, w.document.createElement('iframe'), [WORD]) === WORD
+    } catch (_) { return true } // another site's window
+  }
+
   function install (w) {
-    if (!w || w.__shieldsFarbled) return
-    try { Object.defineProperty(w, '__shieldsFarbled', { value: true }) } catch (_) { return }
+    if (!w || installed(w)) return
 
     // ---------------- canvas ----------------
     if (on('canvas')) {

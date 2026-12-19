@@ -29,6 +29,10 @@ The `brave` edition contains only what Brave Shields does. Anything else belongs
 2. `npm run build && npm test`
 3. Note the change in `CHANGELOG.md`.
 
+## Security problems
+
+Please follow [SECURITY.md](SECURITY.md) instead of opening an issue with the details.
+
 ## Reporting a broken site
 
 The quickest way is **Report site** in the extension's panel, which fills in the form for you. Otherwise:

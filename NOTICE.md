@@ -5,6 +5,8 @@ This project is licensed under the [Mozilla Public License 2.0](LICENSE).
 It is an independent project and is not affiliated with or endorsed by Brave Software, Inc.
 "Brave" and "Brave Shields" are trademarks of Brave Software, Inc., used only to describe the origin of the engine and logic.
 
+**The finished packages.** They combine this project's MPL-2.0 code with GPLv3 parts (uBlock Origin's scriptlets and filters, see below). The MPL-2.0 allows that, and the packages as a whole are distributed under the terms of the [GPLv3](https://www.gnu.org/licenses/gpl-3.0.html). The complete source is this repository at the tag of each release.
+
 ## Included or ported code
 
 | Component | Source | License | How it's used |

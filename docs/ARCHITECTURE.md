@@ -78,6 +78,30 @@ Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `s
 
 The release workflow must keep the file names `shields-<edition>-<package>.zip`.
 
+Firefox updates signed packages by itself, from `firefox/updates-<edition>.json` (`update_url` in the manifest). After Mozilla has signed a version, `tools/firefox-signed.mjs` adds the `.xpi` files to the release and updates those files and the README.
+
+## Forget me
+
+`background/forget.js`, for both background scripts. Choices are kept per registrable domain. The hosts visited on such a site are stored until they're cleared, so it also works after the browser or the MV3 worker was closed. Closing the last tab clears at once. Moving on to another site clears after 30 seconds, and waits up to 30 minutes while the tab is on a sign-in page.
+
+## Cloudflare checks
+
+`shared/challenge.js`. Farbling from an extension can't reach workers or mouse coordinates, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`.
+
+## Stand-ins (`$redirect`)
+
+The engine returns them as `data:` addresses, which strict sites and Firefox refuse. `background/standins.js` (MV2, Firefox) swaps them for the same files in the package's `redirects/` folder, which only open with a secret that changes on every start. MV3 uses `extensionPath` with `use_dynamic_url`. `fetch` and XHR show a page where the answer came from, and an unpacked extension's address differs on every computer, so those always get `data:`.
+
+## Filter lists aren't trusted
+
+Except for the ones in Brave's catalog. What limits the others:
+
+- `css-validation` in the engine and `shared/safe-css.js`: selectors and styles can't load anything or break out of their rule
+- `markTrusted()` in `background/engine.js`: `trusted-*` scriptlets need the permission Brave gives its own lists
+- `shared/safe-csp.js`: `$csp` can't make a page report its address
+- `withoutSlowRules()` in `background/popups.js`: no regular expressions that could take forever
+- `downloadList()` in `background/lists.js`: encrypted sources only, at most 50 includes, all from the list's own site
+
 ## Messages
 
 Content scripts run inside web pages, so the background only accepts five message types from them (`FROM_PAGES` in `background/messages.js`). Everything that changes settings must come from the extension's own pages.
@@ -132,6 +156,6 @@ It reaches the frame two ways, and whichever arrives first wins:
 | `debounce.json`, `clean-urls.json`, `https-upgrade-exceptions-list.txt`, `webcompat-exceptions.json`, … | Local data files (`afalakplffnnnlkncjhbmahjfjhmlkal`) |
 | `query-filter.json` | Query filter (`cemdlagocoimleflkfkjoihojfainiho`) |
 
-Every 24 hours (or 1, 6 or 12, as set) the rule files are refreshed from [adblock-lists](https://github.com/brave/adblock-lists) and [adblock-resources](https://github.com/brave/adblock-resources), and each enabled list from its sources. A download is rejected if it doesn't look like what it should be, or if a list suddenly loses most of its rules. `resources.json` there only holds Brave's own scriptlets, so it's laid over the packaged file, and only outside MV3.
+Every 24 hours (or 1, 6 or 12, as set) the rule files are refreshed from [adblock-lists](https://github.com/brave/adblock-lists) and [adblock-resources](https://github.com/brave/adblock-resources), and each enabled list from its sources. A download is rejected if it doesn't look like what it should be, or if a list suddenly loses most of its rules. `resources.json` there only holds Brave's own scriptlets, so it's laid over the packaged file, and only in the Chromium MV2 package. Chrome and Mozilla only allow code from inside the package.
 
 The two compiled engines are cached separately in IndexedDB, keyed by their lists and versions. Editing a custom filter only recompiles the small one.

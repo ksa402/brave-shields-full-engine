@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Shields Plus (Brave engine)",
   "short_name": "Shields",
-  "version": "0.8.4",
+  "version": "0.8.5",
   "description": "An unofficial port of Brave Shields with extras: popunder and Twitch ad blocking, and optional tools from other blockers.",
   "minimum_chrome_version": "128",
   "background": {
@@ -68,12 +68,12 @@
     {
       "resources": [
         "pages/*",
-        "ui/*",
         "redirects/*"
       ],
       "matches": [
         "<all_urls>"
-      ]
+      ],
+      "use_dynamic_url": true
     }
   ],
   "declarative_net_request": {

@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.5] - 2026-12-19
+
+### Security
+- Chrome: a site could learn the extension's address on your computer from a blocked `fetch`, and use it to recognize you. Those requests now get an answer that doesn't show it.
+- A site that knew the extension's address could check for its files. Chromium browsers no longer answer.
+- The mark the fingerprint protection left on pages is gone.
+- One more privileged scriptlet, `trusted_types`, is closed to filter lists you add yourself.
+- Slow patterns with a fixed count, like `(a|a){30}`, are refused in lists and filters you add yourself.
+- A filter list that redirects to an unencrypted address is refused.
+- The button on the warning pages always waits its full second.
+
+### Fixed
+- MV2 and Firefox: the harmless files that lists put in place of blocked ad scripts were refused by sites with a strict policy, YouTube among them, and partly by Firefox in general. Sites should break less often and notice blocking less.
+
+### Added
+- [SECURITY.md](SECURITY.md), and a section in the README on privacy and permissions.
+
 ## [0.8.4] - 2026-12-19
 
 ### Security

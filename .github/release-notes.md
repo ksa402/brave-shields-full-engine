@@ -1,6 +1,6 @@
 ## Download
 
-Click a button to download the zip.
+Click a button to download. Chromium browsers get a zip to unpack. Firefox installs directly once Mozilla has signed the version.
 
 | Your browser | Brave edition<br>only what Brave Shields does | Plus edition<br>with extras |
 |---|:---:|:---:|

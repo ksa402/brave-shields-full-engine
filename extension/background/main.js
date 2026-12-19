@@ -19,6 +19,7 @@ import { applyControls } from './controls.js'
 import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { forget } from './forget.js'
+import { standIns } from './standins.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
@@ -207,7 +208,7 @@ function onBeforeRequest (d) {
   if (r.important || (r.matched && !r.has_exception)) {
     record(d.tabId, 'ads', d.url)
     // Like Brave, serve the neutered resource (mock_data_url) instead of failing
-    if (r.redirect && d.type !== 'sub_frame' && d.type !== 'main_frame') return { redirectUrl: r.redirect }
+    if (r.redirect && d.type !== 'sub_frame' && d.type !== 'main_frame') return { redirectUrl: standIns.address(r.redirect, d.type) }
     return { cancel: true }
   }
   if (r.rewritten_url && r.rewritten_url !== d.url) return { redirectUrl: r.rewritten_url }
@@ -474,10 +475,12 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === 'update-lists') { dail
 let loaded
 const ready = new Promise((resolve) => { loaded = resolve })
 forget.listen(etld1, () => ready)
+standIns.listen()
 
 ;(async () => {
   await settings.load()
   await engine.init()
+  standIns.load(JSON.parse(await (await fetch(chrome.runtime.getURL('data/resources.json'))).text()))
   loaded()
   forget.start()
   await loadData()

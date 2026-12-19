@@ -32,6 +32,9 @@ async function until (fn, ms = 10000) {
 }
 
 // ------------------------------------------------------------ server ---
+// Is a window farbled? Nothing marks it, so look at what farbling does: sound samples
+// come back slightly quieter. (Not canvas: Helium adds noise of its own there.)
+const FARBLED = `(w) => { const b = new w.AudioBuffer({ length: 8, sampleRate: 44100 }); b.copyToChannel(new w.Float32Array(8).fill(1), 0); return b.getChannelData(0)[0] !== 1 }`
 const seen = [] // { scheme, host, url, headers }
 const reports = [] // bodies sent to the report service
 const page = (body, head = '') => `<!doctype html><title>t</title>${head}<body style="margin:0">${body}`
@@ -64,11 +67,19 @@ function handler (scheme) {
     if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
     if (u.pathname === '/signin') return send('text/html', page(`<div style="height:300px">x</div><script>document.addEventListener("click",()=>window.open(decodeURIComponent(${JSON.stringify(encodeURIComponent(u.searchParams.get('to')))})))</script>`))
-    if (u.hostname === 'challenges.cloudflare.com') return send('text/html', page(`<script>const look = (w) => ({ farbled: !!w.__shieldsFarbled, gpc: w.navigator.globalPrivacyControl === true, languages: w.navigator.languages.length, screen: w.screen.width === w.innerWidth })
+    if (u.hostname === 'challenges.cloudflare.com') return send('text/html', page(`<script>const look = (w) => ({ farbled: (${FARBLED})(w), gpc: w.navigator.globalPrivacyControl === true, languages: w.navigator.languages.length, screen: w.screen.width === w.innerWidth })
       addEventListener('load', () => { const f = document.body.appendChild(document.createElement('iframe')); setTimeout(() => parent.postMessage({ widget: look(window), blank: look(f.contentWindow) }, '*'), 600) })</script>`))
     if (u.pathname === '/verify' || u.pathname === '/widget') {
       const check = u.pathname === '/verify' && !u.searchParams.has('passed') && !u.searchParams.has('fake')
       return send('text/html', page(`<script nonce="n">addEventListener('message', (e) => { if (e.data.widget) window.inside = e.data })</script><iframe src="https://challenges.cloudflare.com/turnstile" style="width:300px;height:65px"></iframe>`), check ? { 'cf-mitigated': 'challenge', server: 'cloudflare', 'content-security-policy': "script-src 'nonce-n'" } : u.searchParams.has('fake') ? { 'cf-mitigated': 'challenge', server: 'cloudflare' } : {}, check ? 403 : 200)
+    }
+    if (u.pathname === '/standin') {
+      return send('text/html', page(`<script nonce="n">window.result = {}; const done = (k, v) => { result[k] = v }
+        const s = document.createElement('script'); s.src = 'https://ads.example/a.js'; s.onload = () => done('script', 'ok'); s.onerror = () => done('script', 'error'); document.head.append(s)
+        fetch('https://ads.example/a.txt').then((r) => r.text().then((t) => done('fetch', 'ok ' + t.length + ' ' + r.url))).catch((e) => done('fetch', 'error'))
+        const x = new XMLHttpRequest(); x.open('GET', 'https://ads.example/b.txt'); x.onload = () => done('xhr', 'ok ' + x.responseText.length); x.onerror = () => done('xhr', 'error'); x.send()
+        const i = new Image(); i.onload = () => done('image', 'ok ' + i.naturalWidth); i.onerror = () => done('image', 'error'); i.src = 'https://ads.example/c.gif'</script>`),
+      u.searchParams.has('csp') ? { 'content-security-policy': "default-src 'none'; script-src 'nonce-n' https://ads.example; connect-src https://ads.example; img-src https://ads.example" } : {})
     }
     if (u.pathname === '/jack') return send('text/html', page(`<iframe src="${u.searchParams.get('src')}" style="width:700px;height:500px"></iframe>`))
     if (u.pathname === '/zoomed') return send('text/html', page('<div class="promo-box" style="height:100px;width:200px;margin:40px 60px">ad</div><div style="height:3000px">', `<style>html{${u.searchParams.get('css')}}</style>`).replace('<!doctype html>', '<!doctype html><html dir="rtl">'))
@@ -354,7 +365,7 @@ try {
 
   // ---- Cloudflare checks: the real browser inside the check, protections everywhere else
   {
-    const own = (q) => q.run('({ farbled: !!window.__shieldsFarbled, gpc: navigator.globalPrivacyControl === true, languages: navigator.languages.length })')
+    const own = (q) => q.run(`({ farbled: (${FARBLED})(window), gpc: navigator.globalPrivacyControl === true, languages: navigator.languages.length })`)
     const untouched = (v) => v && !v.farbled && !v.gpc && v.languages > 1 && !v.screen
     const inside = (q) => until(() => q.run('window.inside'), 6000)
     p = await open('https://shop.example/widget')
@@ -370,10 +381,33 @@ try {
     await p.close()
   }
 
+  // ---- stand-ins: a blocked ad script "loads" as a harmless one, so the page carries on
+  {
+    await msg({ type: 'setGlobal', patch: { customFilters: '||ads.example^$script,redirect=noop.js\n||ads.example^$xmlhttprequest,redirect=noop.txt\n||ads.example^$image,redirect=1x1.gif\n' } })
+    await until(async () => (await msg({ type: 'getOptions' })).engine.state === 'ready'); await sleep(500)
+    for (const [name, path_] of [['', '/standin'], [' under a strict CSP', '/standin?csp']]) {
+      p = await open('https://news.example' + path_)
+      const got = await until(async () => { const v = await p.run('window.result'); return v && Object.keys(v).length === 4 && v }, 5000) || await p.run('window.result')
+// fetch and XHR show the page where an answer came from, so they only get what doesn't identify the installation
+      const must = ['script', 'image', ...(!ff && !name ? ['fetch', 'xhr'] : [])]
+      check('stand-ins are accepted' + name, got && must.every((k) => got[k]?.startsWith('ok')) && !hit('ads.example').length, got)
+      check('... without naming the extension', !JSON.stringify(got).includes(id), got)
+      await p.close()
+    }
+    p = await open('https://news.example/')
+    const base = `${ff ? 'moz' : 'chrome'}-extension://${id}/`
+    const probe = await p.run(`Promise.all(${JSON.stringify(['redirects/noop.js', 'pages/https.html', 'ui/common.css', 'manifest.json'].map((f) => base + f))}.map((u) => fetch(u).then(() => u, () => ''))).then((l) => l.filter(Boolean))`)
+    // Firefox doesn't report these requests, but its extension addresses are random and never shown to sites
+    if (!ff) check('a site that knows the address finds no file of the extension', !probe.length, probe)
+    check('... and no trace in the page', await p.run('!Object.getOwnPropertyNames(window).some((n) => /shields/i.test(n)) && !Object.getOwnPropertySymbols(window).some((s) => /shields/i.test(String(s)))'))
+    await p.close()
+    await reset()
+  }
+
   // ---- attacks: each of these worked once
   {
     p = await open('https://tracker.example/verify?fake')
-    check('attack: a site posing as a Cloudflare check stays protected', await until(async () => { const v = await p.run('({ farbled: !!window.__shieldsFarbled, gpc: navigator.globalPrivacyControl === true })'); return v.farbled && v.gpc }, 4000))
+    check('attack: a site posing as a Cloudflare check stays protected', await until(async () => { const v = await p.run(`({ farbled: (${FARBLED})(window), gpc: navigator.globalPrivacyControl === true })`); return v.farbled && v.gpc }, 4000))
     await p.close()
     await msg({ type: 'setGlobal', patch: { customFilters: 'news.example##p:style(background:url(https://evil.example/leak1))\nnews.example##x{}p{background:url(https://evil.example/leak2)}y\nnews.example###keep:style(opacity: .5)\n' } })
     await until(async () => (await msg({ type: 'getOptions' })).engine.state === 'ready'); await sleep(500)
