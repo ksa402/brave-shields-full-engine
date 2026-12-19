@@ -43,7 +43,7 @@ function handler (scheme) {
     seen.push({ scheme, host, url: u.href, headers: req.headers })
     const send = (type, body, headers = {}) => { res.writeHead(200, { 'content-type': type, 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers }); res.end(body) }
     if (u.hostname === 'api.github.com') {
-      const name = `shields-${edition}-${pkg}.zip`
+      const name = `shields-${edition}-${pkg}.${ff ? 'xpi' : 'zip'}`
       return send('application/json', JSON.stringify({ tag_name: 'v99.0.0', assets: [{ name, digest: 'sha256:' + '0'.repeat(64), browser_download_url: 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v99.0.0/' + name }] }))
     }
     if (u.hostname === 'api.web3forms.com') {
