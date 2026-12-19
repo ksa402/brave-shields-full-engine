@@ -20,6 +20,7 @@ async function load () {
   $('engineWarn').hidden = !warn.length
   $('engineWarn').textContent = warn.join(' · ')
   $('lastUpdate').textContent = fmtTime(opts.global.lastListUpdate)
+  $('listUpdateHours').value = opts.global.listUpdateHours
 
   for (const el of document.querySelectorAll('[data-default]')) {
     const k = el.dataset.default
@@ -147,6 +148,7 @@ for (const el of document.querySelectorAll('[data-global]')) {
     setTimeout(load, 300)
   })
 }
+$('listUpdateHours').addEventListener('change', (e) => send({ type: 'setGlobal', patch: { listUpdateHours: Number(e.target.value) } }))
 $('listSearch').addEventListener('input', renderLists)
 $('saveCustom').addEventListener('click', async () => {
   await send({ type: 'setGlobal', patch: { customFilters: $('custom').value } })

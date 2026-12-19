@@ -461,7 +461,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------------------------------------- startup
 settings.onChange(async (e) => {
-  if (e.type === 'global' && e.keys.length === 1 && e.keys[0] === 'lastListUpdate') return
+  if (e.type === 'global' && e.keys.every((k) => ['lastListUpdate', 'listUpdateHours'].includes(k))) return
   if (e.type === 'all' || (e.type === 'global' && e.keys.some((k) => ['lists', 'customFilters', 'autoRegionalLists', 'subscriptions'].includes(k)))) await engine.load()
   await applyControls(settings)
   for (const id of tabs.keys()) scheduleBadge(id)

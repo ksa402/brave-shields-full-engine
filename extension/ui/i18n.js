@@ -42,7 +42,7 @@ const STRINGS = {
     backupTitle: 'Backup', backupHint: 'Saves all settings, custom filters and added lists to a file.', exportBtn: 'Export', importBtn: 'Import…', imported: 'Settings restored.', importFailed: 'This file isn’t a Shields backup.',
     // options
     optionsTitle: 'Shields settings', engine: 'Engine', listsEnabled: 'lists enabled', builtAt: 'Built',
-    lastUpdate: 'Last list update', never: 'never', updateNow: 'Update lists now', updating: 'Updating…',
+    lastUpdate: 'Last list update', never: 'never', updateNow: 'Update lists now', listHours: 'Update lists automatically', hours1: 'Every hour', hours6: 'Every 6 hours', hours12: 'Every 12 hours', hours24: 'Every 24 hours', updating: 'Updating…',
     updated: 'Updated lists', errors: 'errors',
     defaultsTitle: 'Default settings for all sites', privacyTitle: 'Privacy features',
     debounce: 'Auto-redirect tracking URLs (debouncing)', queryFilter: 'Remove tracking parameters from URLs',
@@ -96,7 +96,7 @@ const STRINGS = {
     settings: 'الإعدادات المتقدمة', notWeb: 'الدرع يعمل على صفحات الويب (http/https).',
     engineLoading: 'جاري تحميل المحرك…', engineError: 'خطأ في المحرك',
     optionsTitle: 'إعدادات الدرع', engine: 'المحرك', listsEnabled: 'قائمة مفعّلة', builtAt: 'وقت البناء',
-    lastUpdate: 'آخر تحديث للقوائم', never: 'أبداً', updateNow: 'حدّث القوائم الآن', updating: 'جاري التحديث…',
+    lastUpdate: 'آخر تحديث للقوائم', never: 'أبداً', updateNow: 'حدّث القوائم الآن', listHours: 'تحديث القوائم تلقائياً', hours1: 'كل ساعة', hours6: 'كل 6 ساعات', hours12: 'كل 12 ساعة', hours24: 'كل 24 ساعة', updating: 'جاري التحديث…',
     updated: 'قوائم تم تحديثها', errors: 'أخطاء',
     defaultsTitle: 'الإعدادات الافتراضية لكل المواقع', privacyTitle: 'مزايا الخصوصية',
     debounce: 'تجاوز روابط التتبع تلقائياً (Debouncing)', queryFilter: 'إزالة معاملات التتبع من الروابط',

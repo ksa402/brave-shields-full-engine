@@ -528,6 +528,9 @@ try {
   check('new release found on GitHub, for this package', !before99.release && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
   if (!ff) {
     const o = await open(`chrome-extension://${id}/options/options.html#updates`)
+    check('lists update every 24 hours by default', await until(() => o.run('document.getElementById("listUpdateHours").value === "24"')))
+    await o.run('(() => { const s = document.getElementById("listUpdateHours"); s.value = "6"; s.dispatchEvent(new Event("change")) })()')
+    check('... and another interval is kept', await until(async () => (await msg({ type: 'getOptions' })).global.listUpdateHours === 6))
     check('settings page offers the update', await until(() => o.run('!document.getElementById("installUpdate").hidden')))
     // a folder that isn't the extension's own must be refused and left alone
     await o.run(`navigator.storage.getDirectory().then(async (d) => { const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: chrome.runtime.getManifest().name })); await w.close(); window.showDirectoryPicker = async () => d; document.getElementById('installUpdate').click() })`)

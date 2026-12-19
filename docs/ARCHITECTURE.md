@@ -132,6 +132,6 @@ It reaches the frame two ways, and whichever arrives first wins:
 | `debounce.json`, `clean-urls.json`, `https-upgrade-exceptions-list.txt`, `webcompat-exceptions.json`, … | Local data files (`afalakplffnnnlkncjhbmahjfjhmlkal`) |
 | `query-filter.json` | Query filter (`cemdlagocoimleflkfkjoihojfainiho`) |
 
-Every 24 hours the rule files are refreshed from [adblock-lists](https://github.com/brave/adblock-lists) and [adblock-resources](https://github.com/brave/adblock-resources), and each enabled list from its sources. A download is rejected if it doesn't look like what it should be, or if a list suddenly loses most of its rules. `resources.json` there only holds Brave's own scriptlets, so it's laid over the packaged file, and only outside MV3.
+Every 24 hours (or 1, 6 or 12, as set) the rule files are refreshed from [adblock-lists](https://github.com/brave/adblock-lists) and [adblock-resources](https://github.com/brave/adblock-resources), and each enabled list from its sources. A download is rejected if it doesn't look like what it should be, or if a list suddenly loses most of its rules. `resources.json` there only holds Brave's own scriptlets, so it's laid over the packaged file, and only outside MV3.
 
 The two compiled engines are cached separately in IndexedDB, keyed by their lists and versions. Editing a custom filter only recompiles the small one.

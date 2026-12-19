@@ -62,7 +62,7 @@ The extension looks for a new version on GitHub once a day and shows it in its p
 - **Chromium browsers:** press **Update now** in the settings. The first time, you choose the folder the extension is loaded from. After that it's one click, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced, and your settings are kept.
 - **Firefox:** it tells you about the new version and links to the download. Firefox doesn't let an extension replace its own files.
 
-Filter lists don't wait for this. They update on their own every 24 hours.
+Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
 
 ## What it can do
 
@@ -100,7 +100,7 @@ Filter lists don't wait for this. They update on their own every 24 hours.
 | Settings for each site, in a Shields-style panel | ✅ | ✅ |
 | Block any element by clicking it, and copy clean links, from the right-click menu | ✅ | ✅ |
 | Custom filters, filter lists by URL, and all of Brave's 60+ lists | ✅ | ✅ |
-| Lists and rules updated every 24 hours | ✅ | ✅ |
+| Lists and rules updated every 24 hours, or every 1, 6 or 12 | ✅ | ✅ |
 | Report a site that breaks or shows ads, right from the panel and without an account | ✅ | ✅ |
 | Get told about new versions, and update with one click (Chromium) | ✅ | ✅ |
 | Remove an element until the next reload | — | ✅ |
@@ -194,8 +194,8 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 
 | What | Examples | Here |
 |---|---|---|
-| **Filter lists** | New ad and tracker rules | ✅ Automatic, every 24 hours, from the sources in Brave's catalog |
-| **Rule files** | Debounce, query filter, clean URLs, webcompat and HTTPS exceptions, list catalog | ✅ Automatic, every 24 hours, from Brave's GitHub repositories |
+| **Filter lists** | New ad and tracker rules | ✅ Automatic, every 24 hours unless you change it, from the sources in Brave's catalog |
+| **Rule files** | Debounce, query filter, clean URLs, webcompat and HTTPS exceptions, list catalog | ✅ Automatic, along with the lists, from Brave's GitHub repositories |
 | **Scriptlets** | `resources.json` | ✅ Brave's own ones automatic in the MV2 package. In MV3 and Firefox they ship with each release, because Chrome and Mozilla don't allow downloading code |
 | **Engine and Shields logic** | A new `adblock-rust`, a new Shields feature | 🔧 Needs a new release of this project |
 

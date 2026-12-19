@@ -7,14 +7,13 @@
 //   * compiled engines are cached (like Brave's DAT cache) for fast startup
 import { FIREFOX } from '../shared/firefox.js'
 import init, { EngineBuilder, Shields, registrable_domain as wasmDomain, same_site as wasmSameSite } from '../engine/shields_engine.js'
-import { settings } from './settings.js'
+import { settings, listsDue } from './settings.js'
 import { PopupFilters } from './popups.js'
 import { PLUS } from '../shared/edition.js'
 import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
 
 // Lists that only make sense in Brave for iOS
 const SKIP_LISTS = new Set(['9F38E77A-64AA-4C5F-AF37-727CAE1266FF'])
-const UPDATE_INTERVAL_MS = 24 * 60 * 60 * 1000
 
 // --- tiny IndexedDB key/value store ---------------------------------------
 const db = new Promise((resolve, reject) => {
@@ -280,7 +279,7 @@ class EngineManager {
 
   // Returns true when something was reloaded
   async onAlarm () {
-    if (Date.now() - (settings.global.lastListUpdate || 0) > UPDATE_INTERVAL_MS) {
+    if (listsDue(settings.global)) {
       return (await this.updateLists()).changed > 0
     }
     if (this.status.missing.length) { await this.load(); return true }

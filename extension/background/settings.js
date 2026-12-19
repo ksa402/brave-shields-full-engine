@@ -44,7 +44,16 @@ export const GLOBAL_DEFAULTS = {
   updateCheck: true, //           Look for a new release on GitHub once a day
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
   customFilters: '', //           "Create custom filters"
+  listUpdateHours: 24, //         How often lists and rules are updated, see LIST_HOURS
   lastListUpdate: 0
+}
+
+export const LIST_HOURS = [1, 6, 12, 24]
+// Asked once an hour. The few minutes off keep "every hour" from being missed by
+// seconds and becoming every two.
+export function listsDue (global, now = Date.now()) {
+  const hours = LIST_HOURS.includes(global.listUpdateHours) ? global.listUpdateHours : GLOBAL_DEFAULTS.listUpdateHours
+  return now - (global.lastListUpdate || 0) > hours * 3600000 - 5 * 60000
 }
 
 // Features Brave Shields doesn't have: gone in the plain edition, so nothing can
@@ -140,6 +149,7 @@ class Settings {
     const g = isObj(data.global) ? data.global : {}
     const global = { ...GLOBAL_DEFAULTS, lastListUpdate: this.global.lastListUpdate }
     for (const [k, def] of Object.entries(GLOBAL_DEFAULTS)) if (typeof def === 'boolean' && typeof g[k] === 'boolean') global[k] = g[k]
+    if (LIST_HOURS.includes(g.listUpdateHours)) global.listUpdateHours = g.listUpdateHours
     if (typeof g.customFilters === 'string') global.customFilters = g.customFilters
     global.lists = Object.fromEntries(Object.entries(isObj(g.lists) ? g.lists : {}).filter(([, v]) => typeof v === 'boolean'))
     global.subscriptions = (Array.isArray(g.subscriptions) ? g.subscriptions : [])
