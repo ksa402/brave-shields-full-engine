@@ -13,36 +13,43 @@ export const CHALLENGE_HOSTS = [WIDGET]
 const hostOf = (url) => { try { return new URL(url).hostname } catch { return '' } }
 export const isChallengeHost = (url) => hostOf(url) === WIDGET
 
-// Cloudflare marks the full-page check with this header
-export const isChallengeResponse = (headers) => (headers || []).some((h) => h.name.toLowerCase() === 'cf-mitigated' && /^\s*challenge\s*$/i.test(h.value || ''))
+// Cloudflare marks the full-page check with this header. Any site could send it
+// to switch the protections off, so it only counts for what a real check is: an
+// error page from Cloudflare's server, shown as the page itself.
+export function isChallengeResponse ({ type, statusCode, responseHeaders }) {
+  const header = (name) => (responseHeaders || []).find((h) => h.name.toLowerCase() === name)?.value?.trim().toLowerCase()
+  return type === 'main_frame' && [403, 429, 503].includes(statusCode) && header('cf-mitigated') === 'challenge' && header('server') === 'cloudflare'
+}
 
 export class Challenges {
   constructor (onHost) {
-    this.frames = new Set() // "tab:frame" showing a check
+    this.pages = new Map() // tab showing a check -> its host
     this.hosts = new Set() // sites that showed one: same language there as during the check
     this.onHost = onHost
   }
 
   // For every page and frame response. True when it's a check.
-  onResponse ({ tabId, frameId, url, responseHeaders }) {
-    if (frameId === 0) this.forget(tabId)
-    const found = isChallengeResponse(responseHeaders)
-    if (!found) this.frames.delete(`${tabId}:${frameId}`)
-    else {
-      this.frames.add(`${tabId}:${frameId}`)
-      const host = hostOf(url)
+  onResponse (d) {
+    if (d.type === 'main_frame') this.forget(d.tabId)
+    const found = isChallengeResponse(d)
+    if (found) {
+      const host = hostOf(d.url)
+      this.pages.set(d.tabId, host)
       if (host && !this.hosts.has(host)) { this.hosts.add(host); this.onHost?.(host) }
     }
-    return found || isChallengeHost(url)
+    return found || isChallengeHost(d.url)
   }
 
-  forget (tabId) {
-    for (const k of this.frames) if (k.startsWith(tabId + ':')) this.frames.delete(k)
-  }
+  forget (tabId) { this.pages.delete(tabId) }
 
-  // `origin` finds the blank frames a check creates
+  // The check's page, its own frames and the blank ones they create (known by
+  // `origin`). Frames of other sites inside that page stay protected.
   covers (tabId, frameId, url, origin) {
-    return isChallengeHost(url) || isChallengeHost(origin) || this.frames.has(`${tabId}:0`) || this.frames.has(`${tabId}:${frameId}`)
+    if (isChallengeHost(url) || isChallengeHost(origin)) return true
+    const host = this.pages.get(tabId)
+    if (!host) return false
+    if (frameId === 0 || hostOf(url) === host) return true
+    return !/^https?:/.test(url) && (!origin || origin === 'null' || hostOf(origin) === host)
   }
 
   keepsLanguage (url, topUrl) {

@@ -51,6 +51,13 @@ function popupLines (text) {
 // components from. `check` rejects anything that doesn't have the right shape.
 const LISTS_REPO = 'https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/'
 const RES_REPO = 'https://raw.githubusercontent.com/brave/adblock-resources/master/'
+// uBlock Origin's trusted-* scriptlets can write cookies or rewrite responses. The
+// resource file doesn't mark them, so any list could use them: require the
+// permission Brave's catalog gives to its own lists (permission_mask 1).
+export function markTrusted (json) {
+  return JSON.stringify(JSON.parse(json).map((r) => [r.name, ...(r.aliases || [])].some((n) => /^trusted-/.test(n)) ? { ...r, permission: (r.permission || 0) | 1 } : r))
+}
+
 export function mergeResources (base, overlay) {
   const all = new Map(base.map((r) => [r.name, r]))
   for (const r of overlay) all.set(r.name, r)
@@ -115,7 +122,7 @@ class EngineManager {
   }
 
   async loadCatalog () {
-    this.resourcesJson = await this.dataText('resources.json')
+    this.resourcesJson = markTrusted(await this.dataText('resources.json'))
     const brave = JSON.parse(await this.dataText('list_catalog.json')).filter((e) => !SKIP_LISTS.has(e.uuid))
     this.braveCatalog = brave.map((e) => ({ ...e, group: (e.langs || []).length ? 'regional' : 'brave' }))
     this.refreshCatalog()

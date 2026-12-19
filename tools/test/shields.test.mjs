@@ -158,12 +158,14 @@ ok('X: promoted posts, and the switch lets them back')
 
 // --- Cloudflare checks
 const CF = await imp('shared/challenge.js')
-const answer = (tabId, frameId, url, value) => ({ tabId, frameId, url, responseHeaders: value ? [{ name: 'CF-Mitigated', value }] : [] })
+const answer = (tabId, url, more) => ({ tabId, url, type: 'main_frame', statusCode: 403, responseHeaders: [{ name: 'CF-Mitigated', value: 'challenge' }, { name: 'Server', value: 'cloudflare' }], ...more })
 let told = ''
 const cf = new CF.Challenges((h) => { told = h })
-assert.ok(cf.onResponse(answer(1, 0, 'https://a.com/login', 'challenge')) && told === 'a.com')
-assert.ok(cf.covers(1, 0, 'https://a.com/login') && cf.covers(1, 5, 'about:blank') && !cf.covers(2, 0, 'https://a.com/'))
-assert.ok(!cf.onResponse(answer(1, 0, 'https://a.com/home')) && !cf.covers(1, 0, 'https://a.com/home') && cf.keepsLanguage('https://a.com/x', 'https://a.com/'))
+assert.ok(cf.onResponse(answer(1, 'https://a.com/login')) && told === 'a.com')
+assert.ok(cf.covers(1, 0, 'https://a.com/login') && cf.covers(1, 5, 'about:blank', 'https://a.com') && cf.covers(1, 6, 'https://a.com/cdn-cgi/x') && !cf.covers(2, 0, 'https://a.com/'))
+assert.ok(!cf.covers(1, 7, 'https://tracker.com/') && !cf.covers(1, 8, 'about:blank', 'https://tracker.com'), 'other sites inside the check')
+assert.ok(!cf.onResponse(answer(1, 'https://a.com/home', { statusCode: 200, responseHeaders: [] })) && !cf.covers(1, 0, 'https://a.com/home') && cf.keepsLanguage('https://a.com/x', 'https://a.com/'))
+for (const fake of [{ statusCode: 200 }, { type: 'sub_frame' }, { responseHeaders: [{ name: 'cf-mitigated', value: 'challenge' }] }, { responseHeaders: [{ name: 'server', value: 'cloudflare' }] }]) assert.ok(!cf.onResponse(answer(4, 'https://tracker.com/', fake)) && !cf.covers(4, 0, 'https://tracker.com/'), JSON.stringify(fake))
 assert.ok(cf.covers(3, 4, 'https://challenges.cloudflare.com/x') && cf.covers(3, 5, 'about:blank', 'https://challenges.cloudflare.com') && !cf.covers(3, 0, 'https://b.com/'))
 for (const u of ['https://challenges.cloudflare.com.evil.example/', 'https://cloudflare.com/', 'https://xchallenges.cloudflare.com/', '']) assert.ok(!CF.isChallengeHost(u), u)
 assert.deepEqual([['en-US', 'en'], ['ar-SA', 'ar', 'en-US', 'en'], ['en-US'], ['ar']].map(CF.nativeAcceptLanguage), ['en-US,en;q=0.9', 'ar-SA,ar;q=0.9,en-US;q=0.8,en;q=0.7', 'en-US,en;q=0.9', 'ar'])
@@ -291,7 +293,9 @@ const d = new wasm.EngineBuilder()
 const listText = fs.readFileSync(path.join(root, 'extension/data/lists/default.txt'), 'utf8')
 d.add_list(listText, 1)
 const s = wasm.Shields.deserialize(d.build(), new wasm.EngineBuilder().build())
-s.use_resources(fs.readFileSync(path.join(root, 'extension/data/resources.json'), 'utf8'))
+const { markTrusted } = await imp('background/engine.js')
+const marked = markTrusted(fs.readFileSync(path.join(root, 'extension/data/resources.json'), 'utf8'))
+s.use_resources(marked)
 const hosts = new Set([...listText.matchAll(/^([a-z0-9.-]+\.[a-z]+)(?:,[^#]*)?##\+js\(/gm)].map((m) => m[1]))
 let asked = 0; let covered = 0; const lost = new Set()
 for (const h of hosts) {
@@ -305,5 +309,24 @@ console.log(`   scriptlet calls on ${hosts.size} sites: ${covered}/${asked} cove
 assert.ok(asked > 1000 && covered / asked > 0.98)
 assert.ok(Object.values(SCRIPTLETS).every((f) => typeof f === 'function'))
 ok('scriptlets packaged for Chrome')
+// --- hostile filter lists
+{
+  const { safeActions } = await imp('shared/safe-css.js')
+  const page = (rules, mask) => {
+    const list = new wasm.EngineBuilder(); list.add_list(rules, mask)
+    const shields = new wasm.Shields(new wasm.EngineBuilder(), list); shields.use_resources(marked)
+    return JSON.parse(shields.url_cosmetic_resources('https://bank.example/', true))
+  }
+  for (const rule of ['##x{}input{background:url(https://evil.example/1)}y', '##.a{color:red}/*', '##input:style(background:url(https://evil.example/1))', '##input:style(background:\\75rl(https://evil.example/1))', '##.a:style(color:red} input{background:red)', '##.a:style(background:image-set("https://evil.example/1" 1x))', '##.a:style(background:src("https://evil.example/1"))']) {
+    const r = page('bank.example' + rule, 1)
+    assert.ok(!/evil|\{color|\} input/.test(JSON.stringify([r.hide_selectors, r.force_hide_selectors, safeActions(r.procedural_actions)])), rule)
+  }
+  const ok1 = page('bank.example##.ad\nbank.example##.b:style(color: red)\nbank.example##.c:has-text(Ad)', 0)
+  assert.ok(JSON.stringify(ok1).includes('.ad') && safeActions(ok1.procedural_actions).length === 2, 'ordinary rules still work')
+  const trusted = 'bank.example##+js(trusted-set-cookie, a, b)'
+  assert.ok(!page(trusted, 0).injected_script.includes('trustedSetCookie("a"') && page(trusted, 1).injected_script.includes('trustedSetCookie("a"'))
+  ok('a list can neither load anything through CSS nor use privileged scriptlets')
+}
+
 console.log(`\n${n} Shields tests passed`)
 process.exit(0)

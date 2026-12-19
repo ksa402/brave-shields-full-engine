@@ -3,7 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.4] - 2026-12-19
+
+### Security
+From a review of the whole extension. Nothing suggests any of these was ever used.
+- A hostile filter list could send signals about a page's content to its own server through CSS. The engine now checks every selector and style, as it does in Brave.
+- Any filter list could use uBlock Origin's privileged `trusted-*` scriptlets. Only the lists Brave trusts can now. Your own custom filters can't either.
+- A site could pose as a Cloudflare check to switch off fingerprint protection on its pages. The exception now needs a real error page from Cloudflare, and other sites' frames inside it stay protected.
+- A site could show the "no HTTPS" or "blocked" warning inside its own page and trick you into clicking through. The button no longer works there.
+- Releases are built with GitHub Actions pinned to exact versions.
+
+### Fixed
+- Filter rules with conditions such as `:has-text()` or `:upward()` were read as plain CSS and did nothing in many cases. They work now.
 
 ### Changed
 - Firefox: the packages are signed by Mozilla from 0.8.3 on, so they stay installed, and Firefox updates them by itself. The panel only mentions versions that are signed.

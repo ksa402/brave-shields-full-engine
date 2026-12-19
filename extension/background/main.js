@@ -23,6 +23,7 @@ import { createMenus, onMenu, startPicker } from './menus.js'
 import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
+import { safeActions } from '../shared/safe-css.js'
 import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG } from '../shared/challenge.js'
 
@@ -331,7 +332,7 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
     hideSelectors: res.hide_selectors || [],
     forceHideSelectors: res.force_hide_selectors || [],
     exceptions: res.exceptions || [],
-    proceduralActions: res.procedural_actions || [],
+    proceduralActions: safeActions(res.procedural_actions),
     generichide: !!res.generichide,
     injectedScript: script.replace(/[{}\s]/g, '') ? script : '',
     // enabled_1st_party_cf_ in cosmetic_filters_js_handler.cc
