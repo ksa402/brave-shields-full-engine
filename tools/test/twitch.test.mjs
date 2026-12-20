@@ -66,10 +66,13 @@ assert.ok(!blockSrc.includes('innerHTML'), 'overlay must not use innerHTML')
   const makeEl = (tag) => {
     const el = { tag, className: '', dir: '', textContent: '', style: { cssText: '', display: '' }, children: [], isConnected: true }
     el.appendChild = (c) => { el.children.push(c); return c }
+    if (tag === 'canvas') el.getContext = () => ({ drawImage () {}, getImageData: () => ({ data: new Uint8ClampedArray(16 * 9 * 4).fill(brightness) }) })
     el.querySelector = (sel) => sel === '.tas-adblock-overlay' ? el.children.find((c) => c.className === 'tas-adblock-overlay') || null : null
     return el
   }
-  let i18nHandler = null
+  let i18nHandler = null; let brightness = 0
+  const pageHandlers = {}
+  const video = { readyState: 4, videoWidth: 1920, currentTime: 1, paused: false, ended: false, play () { video.paused = false; return Promise.resolve() } }
   const player = makeEl('div')
   const ctx = {
     Date: { now: () => now },
@@ -78,12 +81,16 @@ assert.ok(!blockSrc.includes('innerHTML'), 'overlay must not use innerHTML')
     clearInterval: (id) => { if (id === 42) { tickFn = null; cleared++ } },
     document: { documentElement: { lang: 'ar' }, createElement: makeEl, querySelector: (s) => s === '.video-player' ? player : null },
     navigator: { language: 'ar-SA' },
-    window: { addEventListener (ev, fn) { if (ev === 'shields-twitch-i18n') i18nHandler = fn } },
+    window: { addEventListener (ev, fn) { if (ev === 'shields-twitch-i18n') i18nHandler = fn; else pageHandlers[ev] = fn } },
     console: { log () {} },
     cachedPlayerRootDiv: null,
     isActivelyStrippingAds: false,
-    playerBufferState: { isLive: true, contentType: 'live', loggedBannerNotLive: false },
-    getPlayerVideoElement: () => ({ readyState: 0, videoWidth: 0 }),
+    playerBufferState: { isLive: true, contentType: 'live', loggedBannerNotLive: false, userPauseIntent: false },
+    getPlayerVideoElement: () => video,
+    getPlayerAndState: () => null,
+    isDocumentHidden: () => false,
+    isPlayerBufferingPause: () => false,
+    playPlayer: (target) => target.play(),
     hideTwitchAdOverlays () {}
   }
   vm.runInNewContext(blockSrc + '\nthis._update = updateAdblockBanner;', ctx)
@@ -91,7 +98,7 @@ assert.ok(!blockSrc.includes('innerHTML'), 'overlay must not use innerHTML')
   assert.ok(typeof i18nHandler === 'function')
   i18nHandler({ detail: { dir: 'ltr', title: 'bad', reason: 'bad', countdown: null } })
   // 1. Blanked screen during ad break: centered card visible, countdown ticks down live
-  ctx._update({ hasAds: true, isStrippingAdSegments: true, allBackupsAdLaden: true, activeBackupPlayerType: 'autoplay', adRemainingMs: 12000 })
+  ctx._update({ hasAds: true, isStrippingAdSegments: true, allBackupsAdLaden: true, activeBackupPlayerType: 'autoplay', adBlank: true, adRemainingMs: 12000 })
   const overlay = player.children[0]
   assert.equal(overlay.style.display, 'block')
   assert.equal(overlay._tasRefs.stage.style.display, 'flex')
@@ -103,16 +110,45 @@ assert.ok(!blockSrc.includes('innerHTML'), 'overlay must not use innerHTML')
   assert.ok(overlay._tasRefs.count.textContent.includes('9'), overlay._tasRefs.count.textContent)
   now += 10000; tickFn()
   assert.equal(overlay._tasRefs.count.textContent, localesJson.ar[2])
-  // 2. Clean backup playing: center card hidden, only small corner badge visible, timer stopped
+  // 2. Clean backup playing: center card hidden, only small corner badge visible
   ctx._update({ hasAds: true, isStrippingAdSegments: false, allBackupsAdLaden: false, activeBackupPlayerType: 'site-IOS', adRemainingMs: 5000 })
   assert.equal(overlay._tasRefs.stage.style.display, 'none')
   assert.equal(overlay._tasRefs.notice.style.display, 'block')
-  assert.equal(tickFn, null)
   // 3. Ad ended: everything hidden cleanly
   ctx._update({ hasAds: false, isStrippingAdSegments: false, allBackupsAdLaden: false })
   assert.equal(overlay.style.display, 'none')
+  assert.equal(tickFn, null)
   assert.ok(cleared >= 1)
+
+  const card = () => overlay._tasRefs.stage.style.display === 'flex'
+  const tick = () => { now += 1000; if (!video.paused) video.currentTime++; tickFn() }
+  const blanked = { hasAds: true, isStrippingAdSegments: true, adBlank: true }
+  // 4. An ad is marked but the stream itself is still being served or shown: nothing may cover it
+  brightness = 120
+  ctx._update({ hasAds: true, isStrippingAdSegments: true, adBlank: false }); assert.equal(card(), false)
+  ctx._update(blanked); assert.equal(card(), false, 'buffered stream still playing')
+  now += 1000; tickFn(); assert.equal(card(), true, 'picture frozen')
+  tick(); assert.equal(card(), false, 'stream moving again')
+  brightness = 0; tick(); assert.equal(card(), true, 'black')
+  // 5. While the card is up the stream can't be paused, by button, key or anything else
+  const el = (hit) => ({ closest: (sel) => sel.includes(hit) ? {} : null })
+  const press = (type, target, more = {}) => { let stopped = false; pageHandlers[type]({ type, target, isTrusted: true, preventDefault () {}, stopImmediatePropagation () { stopped = true }, ...more }); return stopped }
+  const button = el('player-play-pause-button'); const body = el('nothing')
+  const presses = () => [press('click', button), press('keydown', body, { code: 'Space' }), press('keydown', body, { code: 'KeyK' })]
+  assert.deepEqual(presses(), [true, true, true])
+  assert.deepEqual([press('click', body), press('keydown', el('textarea'), { code: 'KeyK' }), press('keydown', body, { code: 'KeyM' })], [false, false, false], 'chat and other controls still work')
+  video.paused = true; ctx.playerBufferState.userPauseIntent = true
+  assert.deepEqual(presses(), [false, false, false], 'play always works')
+  tick(); assert.deepEqual([video.paused, ctx.playerBufferState.userPauseIntent, card()], [false, false, true])
+  // paused by a media key right before the ad ended
+  video.paused = true; ctx.playerBufferState.userPauseIntent = true
+  ctx._update({ hasAds: false }); assert.deepEqual([video.paused, card()], [false, false])
+  assert.deepEqual(presses(), [false, false, false], 'pausing works again after the ad')
+  // 6. Paused before the ad, with the stream in view: left alone
+  brightness = 120; video.paused = true
+  ctx._update(blanked); tick(); tick(); assert.deepEqual([video.paused, card()], [true, false])
 }
+ok('Twitch card never covers a running stream, and the stream cannot be paused behind it')
 ok('Twitch blank-screen card localizes in 30 languages and ticks countdown live')
 
 console.log(`\n${n} Twitch tests passed`)

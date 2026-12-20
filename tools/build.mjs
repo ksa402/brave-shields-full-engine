@@ -87,7 +87,9 @@ const adRemainingExpr = `key: 'UpdateAdBlockBanner',
                 const end = Math.max(streamInfo.AdPodEndAt || 0, streamInfo.AdDeclaredEndAt || 0, curWin.podEndMs || 0, curWin.endMs || 0);
                 const edge = getPlaylistEdgeMs(textStr) || (streamInfo.AdDetectEdgeAt > 0 && streamInfo.AdBreakStartedAt > 0 ? streamInfo.AdDetectEdgeAt + (Date.now() - streamInfo.AdBreakStartedAt) : 0);
                 return (streamInfo.IsShowingAd && end > 0 && edge > 0 && end > edge && end - edge < 600000) ? end - edge : 0;
-            })(),`
+            })(),
+            // Nothing of the stream itself is left in what the player was given
+            adBlank: !!streamInfo.IsStrippingAdSegments && (streamInfo.ConsecutiveAllStrippedPolls || 0) > 0,`
 const oldBannerBlock = `    function updateAdblockBanner(data) {
         if (!cachedPlayerRootDiv || !cachedPlayerRootDiv.isConnected) {
             cachedPlayerRootDiv = document.querySelector('.video-player');
@@ -153,9 +155,79 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
         _tasCardRefs.reason.textContent = txt.reason;
         _tasRenderCountdown();
     }
+    let _tasAd = null;// what the worker last said about the break, null outside one
+    let _tasCardShown = false;
+    let _tasSeen = { video: null, t: 0, at: 0, moving: true };
+    let _tasCanvas = null;
+    // The blanked ad plays as black video, so a playing element alone doesn't mean there is a picture
+    function _tasIsBlack(video) {
+        try {
+            _tasCanvas = _tasCanvas || document.createElement('canvas');
+            _tasCanvas.width = 16; _tasCanvas.height = 9;
+            const c = _tasCanvas.getContext('2d', { willReadFrequently: true });
+            c.drawImage(video, 0, 0, 16, 9);
+            const px = c.getImageData(0, 0, 16, 9).data;
+            for (let i = 0; i < px.length; i += 4) {
+                if (px[i] > 24 || px[i + 1] > 24 || px[i + 2] > 24) { return false; }
+            }
+            return true;
+        } catch { return false; }
+    }
+    function _tasHasPicture(video) {
+        if (!video || video.readyState < 2 || video.videoWidth === 0) { return false; }
+        const now = Date.now();
+        if (_tasSeen.video !== video) {
+            _tasSeen = { video, t: video.currentTime, at: now, moving: true };
+        } else if (now - _tasSeen.at >= 900) {
+            _tasSeen = { video, t: video.currentTime, at: now, moving: video.currentTime !== _tasSeen.t };
+        }
+        return _tasSeen.moving && !_tasIsBlack(video);
+    }
+    // A pause the viewer can't see would outlive the ad: the screen stays black and looks broken.
+    // So while the card is up, the stream can't be paused.
+    function _tasKeepPlaying(video) {
+        if (!video || !video.paused || video.ended || isDocumentHidden() || isPlayerBufferingPause()) { return; }
+        playerBufferState.userPauseIntent = false;
+        const twitchPlayer = getPlayerAndState()?.player;
+        playPlayer(twitchPlayer && typeof twitchPlayer.play === 'function' ? twitchPlayer : video, 'a pause during the ad card');
+    }
+    function _tasUpdateCard() {
+        if (!_tasCardRefs) { return; }
+        const video = getPlayerVideoElement();
+        const noVideo = !video || video.readyState < 2 || video.videoWidth === 0;
+        // Paused before the card came up: the viewer sees the frame they paused on, leave it
+        const pausedOnFrame = !_tasCardShown && !noVideo && video.paused && !_tasIsBlack(video);
+        const blank = !!_tasAd && (_tasAd.blank || (!_tasAd.backup && noVideo));
+        const show = blank && !pausedOnFrame && !(_tasHasPicture(video) && !video.paused);
+        if (_tasCardShown) { _tasKeepPlaying(video); }
+        _tasCardShown = show;
+        _tasCardRefs.notice.style.display = _tasAd && !show ? 'block' : 'none';
+        _tasCardRefs.stage.style.display = show ? 'flex' : 'none';
+        if (show) { _tasRefreshCard(); }
+    }
+    function _tasBlockPause(ev) {
+        if (!_tasCardShown || !ev.isTrusted) { return; }
+        const video = getPlayerVideoElement();
+        if (!video || video.paused) { return; }// Play always works
+        const on = ev.target && ev.target.closest ? ev.target : null;
+        const button = on && on.closest('[data-a-target="player-play-pause-button"]');
+        if (ev.type === 'click') {
+            if (!button) { return; }
+        } else {
+            if (ev.code !== 'Space' && ev.code !== 'KeyK') { return; }
+            if (ev.ctrlKey || ev.altKey || ev.metaKey) { return; }
+            if (!button && on && (on.isContentEditable || on.closest('input, textarea, select, button, a, [role="button"], [role="slider"], [role="textbox"]'))) { return; }
+        }
+        ev.preventDefault();
+        ev.stopImmediatePropagation();
+    }
+    if (typeof window !== 'undefined' && window.addEventListener) {
+        window.addEventListener('click', _tasBlockPause, true);
+        window.addEventListener('keydown', _tasBlockPause, true);
+    }
     function _tasSetTicking(on) {
         if (on && !_tasTickTimer) {
-            _tasTickTimer = setInterval(_tasRenderCountdown, 1000);
+            _tasTickTimer = setInterval(_tasUpdateCard, 1000);
         } else if (!on && _tasTickTimer) {
             clearInterval(_tasTickTimer);
             _tasTickTimer = null;
@@ -224,9 +296,7 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
                 const bannerText = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : '') + (data.activeBackupPlayerType ? ' (' + data.activeBackupPlayerType + ')' : '');
                 if (adBlockDiv.P.textContent !== bannerText) { adBlockDiv.P.textContent = bannerText; }
                 const showBanner = !!(data.hasAds && playerBufferState.isLive);
-                const vid = getPlayerVideoElement();
-                const blankVideo = !vid || vid.readyState < 2 || vid.videoWidth === 0;
-                const showCard = showBanner && (!!data.isStrippingAdSegments || !!data.allBackupsAdLaden || (!data.activeBackupPlayerType && blankVideo));
+                _tasAd = showBanner ? { blank: !!data.adBlank, backup: !!data.activeBackupPlayerType } : null;
                 if (showBanner && data.adRemainingMs > 0) {
                     const target = Date.now() + data.adRemainingMs;
                     if (!_tasCountdownEnd || target < _tasCountdownEnd || target - _tasCountdownEnd > 4000) {
@@ -234,14 +304,11 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
                     }
                 } else if (!data.hasAds) {
                     _tasCountdownEnd = 0;
+                    _tasSeen.video = null;
                 }
                 adBlockDiv.style.display = showBanner ? 'block' : 'none';
-                if (_tasCardRefs) {
-                    _tasCardRefs.notice.style.display = showBanner && !showCard ? 'block' : 'none';
-                    _tasCardRefs.stage.style.display = showCard ? 'flex' : 'none';
-                    if (showCard) { _tasRefreshCard(); }
-                }
-                _tasSetTicking(showCard);
+                _tasUpdateCard();
+                _tasSetTicking(showBanner);
                 if (data.hasAds && !playerBufferState.isLive && !playerBufferState.loggedBannerNotLive) {
                     playerBufferState.loggedBannerNotLive = true;
                     console.log('[AD DEBUG] Ad-break banner hidden — the player reports content type ' + playerBufferState.contentType + ', not live');
@@ -254,6 +321,8 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
             }
         } else if (!data.hasAds) {
             _tasCountdownEnd = 0;
+            _tasAd = null;
+            _tasCardShown = false;
             _tasSetTicking(false);
         }
     }`
@@ -262,7 +331,7 @@ const bannerCalls = (vaftBase.match(/key: 'UpdateAdBlockBanner',/g) || []).lengt
 if (bannerCalls < 2) throw new Error('vaft UpdateAdBlockBanner calls changed upstream — update tools/build.mjs')
 const vaftBody = vaftBase
   .replaceAll("key: 'UpdateAdBlockBanner',", adRemainingExpr)
-  .replace(oldBannerBlock, newBannerBlock)
+  .replace(oldBannerBlock, () => newBannerBlock)
 const vaftHeader = '// Generated from vendor/twitch-ad-solutions/vaft-ublock-origin.js (MIT License)\n'
 const twitchDir = path.join(ext, 'twitch')
 fs.mkdirSync(twitchDir, { recursive: true })

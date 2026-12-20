@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.11] - 2026-12-20
+
+### Changed
+- Twitch: the stream can't be paused while the ad message covers a blank screen. A pause you couldn't see would leave the screen black after the ad.
+
+### Fixed
+- Twitch: the ad message no longer covers a stream that is still playing.
+
 ## [0.8.10] - 2026-12-20
 
 ### Added
