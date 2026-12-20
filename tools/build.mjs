@@ -147,9 +147,85 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
         const label = sec > 0 ? txt.countdown.replace('{n}', String(sec)) : txt.soon;
         if (_tasCardRefs.count.textContent !== label) { _tasCardRefs.count.textContent = label; }
     }
+    function _tasFindPlayerRoot() {
+        if (cachedPlayerRootDiv && cachedPlayerRootDiv.isConnected) { return cachedPlayerRootDiv; }
+        const vid = getPlayerVideoElement();
+        let root = (vid && vid.closest && (vid.closest('.video-player') || vid.closest('[data-a-target="video-player"]')))
+            || document.querySelector('.video-player')
+            || document.querySelector('[data-a-target="video-player"]');
+        if (!root && vid) {
+            let cur = vid.parentElement;
+            while (cur && cur !== document.body && cur !== document.documentElement) {
+                const pos = typeof getComputedStyle === 'function' ? getComputedStyle(cur).position : '';
+                if (pos === 'relative' || pos === 'absolute' || pos === 'fixed') { root = cur; break; }
+                cur = cur.parentElement;
+            }
+            if (!root) { root = vid.parentElement; }
+        }
+        if (root) { cachedPlayerRootDiv = root; }
+        return root || null;
+    }
+    function _tasEnsureOverlay() {
+        const playerRootDiv = _tasFindPlayerRoot();
+        if (!playerRootDiv) { _tasCardRefs = null; return null; }
+        let adBlockDiv = playerRootDiv.querySelector('.tas-adblock-overlay');
+        if (adBlockDiv == null) {
+            adBlockDiv = document.createElement('div');
+            adBlockDiv.className = 'tas-adblock-overlay';
+            adBlockDiv.style.cssText = 'display:none;position:absolute;inset:0;pointer-events:none;z-index:20;';
+            const notice = document.createElement('div');
+            notice.className = 'player-adblock-notice';
+            notice.style.cssText = 'color:#fff;background:rgba(0,0,0,0.8);position:absolute;top:0;left:0;padding:5px 8px;font-size:12px;';
+            const p = document.createElement('p');
+            p.style.margin = '0';
+            notice.appendChild(p);
+            const stage = document.createElement('div');
+            stage.className = 'shields-twitch-stage';
+            stage.style.cssText = 'position:absolute;inset:0 0 56px 0;display:none;align-items:center;justify-content:center;padding:16px;pointer-events:none;box-sizing:border-box;';
+            const card = document.createElement('div');
+            card.className = 'shields-twitch-card';
+            card.style.cssText = 'max-width:440px;width:100%;max-height:100%;overflow:hidden;background:rgba(18,18,22,0.88);border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:18px 22px;text-align:center;color:#efeff1;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 8px 32px rgba(0,0,0,0.45);backdrop-filter:blur(8px);box-sizing:border-box;';
+            const pill = document.createElement('div');
+            pill.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:4px 12px;margin-bottom:10px;border-radius:999px;background:rgba(251,84,43,0.16);border:1px solid rgba(251,84,43,0.4);color:#ff8a6b;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;';
+            const dot = document.createElement('span');
+            dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:#fb542b;flex:none;';
+            const count = document.createElement('span');
+            pill.appendChild(dot);
+            pill.appendChild(count);
+            const title = document.createElement('div');
+            title.style.cssText = 'margin:0 0 8px;font-size:15px;font-weight:600;line-height:1.45;color:#fff;';
+            const reason = document.createElement('div');
+            reason.style.cssText = 'margin:0;font-size:12.5px;line-height:1.55;color:#adadb8;';
+            card.appendChild(pill);
+            card.appendChild(title);
+            card.appendChild(reason);
+            stage.appendChild(card);
+            adBlockDiv.appendChild(notice);
+            adBlockDiv.appendChild(stage);
+            adBlockDiv.P = p;
+            adBlockDiv._tasRefs = { root: adBlockDiv, notice, stage, card, pill, count, title, reason };
+            playerRootDiv.appendChild(adBlockDiv);
+        }
+        _tasCardRefs = adBlockDiv._tasRefs;
+        return adBlockDiv;
+    }
     function _tasRefreshCard() {
         if (!_tasCardRefs) return;
         const txt = _tasPickText();
+        const root = cachedPlayerRootDiv;
+        const compact = !!(root && ((root.clientHeight > 0 && root.clientHeight < 300) || (root.clientWidth > 0 && root.clientWidth < 460)));
+        _tasCardRefs.stage.style.inset = compact ? '0' : '0 0 56px 0';
+        _tasCardRefs.stage.style.padding = compact ? '8px 10px' : '16px';
+        _tasCardRefs.card.style.maxWidth = compact ? '360px' : '440px';
+        _tasCardRefs.card.style.padding = compact ? '10px 14px' : '18px 22px';
+        _tasCardRefs.pill.style.padding = compact ? '3px 10px' : '4px 12px';
+        _tasCardRefs.pill.style.marginBottom = compact ? '6px' : '10px';
+        _tasCardRefs.pill.style.fontSize = compact ? '11.5px' : '13px';
+        _tasCardRefs.title.style.marginBottom = compact ? '4px' : '8px';
+        _tasCardRefs.title.style.fontSize = compact ? '13px' : '15px';
+        _tasCardRefs.title.style.lineHeight = compact ? '1.35' : '1.45';
+        _tasCardRefs.reason.style.fontSize = compact ? '11px' : '12.5px';
+        _tasCardRefs.reason.style.lineHeight = compact ? '1.4' : '1.55';
         _tasCardRefs.card.dir = txt.dir;
         _tasCardRefs.title.textContent = txt.title;
         _tasCardRefs.reason.textContent = txt.reason;
@@ -192,12 +268,20 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
         playPlayer(twitchPlayer && typeof twitchPlayer.play === 'function' ? twitchPlayer : video, 'a pause during the ad card');
     }
     function _tasUpdateCard() {
-        if (!_tasCardRefs) { return; }
+        const adBlockDiv = _tasEnsureOverlay();
+        if (!adBlockDiv || !_tasCardRefs) {
+            if (!_tasAd) { _tasCardShown = false; }
+            return;
+        }
+        if (_tasAd && _tasAd.bannerText && adBlockDiv.P.textContent !== _tasAd.bannerText) {
+            adBlockDiv.P.textContent = _tasAd.bannerText;
+        }
+        adBlockDiv.style.display = _tasAd ? 'block' : 'none';
         const video = getPlayerVideoElement();
         const noVideo = !video || video.readyState < 2 || video.videoWidth === 0;
         // Paused before the card came up: the viewer sees the frame they paused on, leave it
         const pausedOnFrame = !_tasCardShown && !noVideo && video.paused && !_tasIsBlack(video);
-        const blank = !!_tasAd && (_tasAd.blank || (!_tasAd.backup && noVideo));
+        const blank = !!_tasAd && (_tasAd.blank || _tasAd.allAdLaden || noVideo);
         const show = blank && !pausedOnFrame && !(_tasHasPicture(video) && !video.paused);
         if (_tasCardShown) { _tasKeepPlaying(video); }
         _tasCardShown = show;
@@ -247,83 +331,29 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
         }, { once: true });
     }
     function updateAdblockBanner(data) {
-        if (!cachedPlayerRootDiv || !cachedPlayerRootDiv.isConnected) {
-            cachedPlayerRootDiv = document.querySelector('.video-player');
-        }
-        const playerRootDiv = cachedPlayerRootDiv;
-        if (playerRootDiv != null) {
-            let adBlockDiv = playerRootDiv.querySelector('.tas-adblock-overlay');
-            if (adBlockDiv == null) {
-                adBlockDiv = document.createElement('div');
-                adBlockDiv.className = 'tas-adblock-overlay';
-                adBlockDiv.style.cssText = 'display:none;position:absolute;inset:0;pointer-events:none;z-index:20;';
-                const notice = document.createElement('div');
-                notice.className = 'player-adblock-notice';
-                notice.style.cssText = 'color:#fff;background:rgba(0,0,0,0.8);position:absolute;top:0;left:0;padding:5px 8px;font-size:12px;';
-                const p = document.createElement('p');
-                p.style.margin = '0';
-                notice.appendChild(p);
-                const stage = document.createElement('div');
-                stage.className = 'shields-twitch-stage';
-                stage.style.cssText = 'position:absolute;inset:0 0 56px 0;display:none;align-items:center;justify-content:center;padding:16px;pointer-events:none;box-sizing:border-box;';
-                const card = document.createElement('div');
-                card.className = 'shields-twitch-card';
-                card.style.cssText = 'max-width:440px;width:100%;background:rgba(18,18,22,0.88);border:1px solid rgba(255,255,255,0.12);border-radius:12px;padding:18px 22px;text-align:center;color:#efeff1;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;box-shadow:0 8px 32px rgba(0,0,0,0.45);backdrop-filter:blur(8px);box-sizing:border-box;';
-                const pill = document.createElement('div');
-                pill.style.cssText = 'display:inline-flex;align-items:center;gap:8px;padding:4px 12px;margin-bottom:10px;border-radius:999px;background:rgba(251,84,43,0.16);border:1px solid rgba(251,84,43,0.4);color:#ff8a6b;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;';
-                const dot = document.createElement('span');
-                dot.style.cssText = 'width:8px;height:8px;border-radius:50%;background:#fb542b;flex:none;';
-                const count = document.createElement('span');
-                pill.appendChild(dot);
-                pill.appendChild(count);
-                const title = document.createElement('div');
-                title.style.cssText = 'margin:0 0 8px;font-size:15px;font-weight:600;line-height:1.45;color:#fff;';
-                const reason = document.createElement('div');
-                reason.style.cssText = 'margin:0;font-size:12.5px;line-height:1.55;color:#adadb8;';
-                card.appendChild(pill);
-                card.appendChild(title);
-                card.appendChild(reason);
-                stage.appendChild(card);
-                adBlockDiv.appendChild(notice);
-                adBlockDiv.appendChild(stage);
-                adBlockDiv.P = p;
-                adBlockDiv._tasRefs = { notice, stage, card, count, title, reason };
-                playerRootDiv.appendChild(adBlockDiv);
-            }
-            if (adBlockDiv != null) {
-                _tasCardRefs = adBlockDiv._tasRefs;
-                isActivelyStrippingAds = data.isStrippingAdSegments;
-                const bannerText = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : '') + (data.activeBackupPlayerType ? ' (' + data.activeBackupPlayerType + ')' : '');
-                if (adBlockDiv.P.textContent !== bannerText) { adBlockDiv.P.textContent = bannerText; }
-                const showBanner = !!(data.hasAds && playerBufferState.isLive);
-                _tasAd = showBanner ? { blank: !!data.adBlank, backup: !!data.activeBackupPlayerType } : null;
-                if (showBanner && data.adRemainingMs > 0) {
-                    const target = Date.now() + data.adRemainingMs;
-                    if (!_tasCountdownEnd || target < _tasCountdownEnd || target - _tasCountdownEnd > 4000) {
-                        _tasCountdownEnd = target;
-                    }
-                } else if (!data.hasAds) {
-                    _tasCountdownEnd = 0;
-                    _tasSeen.video = null;
-                }
-                adBlockDiv.style.display = showBanner ? 'block' : 'none';
-                _tasUpdateCard();
-                _tasSetTicking(showBanner);
-                if (data.hasAds && !playerBufferState.isLive && !playerBufferState.loggedBannerNotLive) {
-                    playerBufferState.loggedBannerNotLive = true;
-                    console.log('[AD DEBUG] Ad-break banner hidden — the player reports content type ' + playerBufferState.contentType + ', not live');
-                } else if (!data.hasAds) {
-                    playerBufferState.loggedBannerNotLive = false;
-                }
-            }
-            if (data.hasAds) {
-                hideTwitchAdOverlays();
+        isActivelyStrippingAds = !!data.isStrippingAdSegments;
+        const bannerText = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : '') + (data.activeBackupPlayerType ? ' (' + data.activeBackupPlayerType + ')' : '');
+        const showBanner = !!(data.hasAds && playerBufferState.isLive);
+        _tasAd = showBanner ? { blank: !!data.adBlank, allAdLaden: !!data.allBackupsAdLaden, backup: !!data.activeBackupPlayerType, bannerText } : null;
+        if (showBanner && data.adRemainingMs > 0) {
+            const target = Date.now() + data.adRemainingMs;
+            if (!_tasCountdownEnd || target < _tasCountdownEnd || target - _tasCountdownEnd > 4000) {
+                _tasCountdownEnd = target;
             }
         } else if (!data.hasAds) {
             _tasCountdownEnd = 0;
-            _tasAd = null;
-            _tasCardShown = false;
-            _tasSetTicking(false);
+            _tasSeen.video = null;
+        }
+        _tasUpdateCard();
+        _tasSetTicking(showBanner);
+        if (data.hasAds && !playerBufferState.isLive && !playerBufferState.loggedBannerNotLive) {
+            playerBufferState.loggedBannerNotLive = true;
+            console.log('[AD DEBUG] Ad-break banner hidden — the player reports content type ' + playerBufferState.contentType + ', not live');
+        } else if (!data.hasAds) {
+            playerBufferState.loggedBannerNotLive = false;
+        }
+        if (data.hasAds) {
+            hideTwitchAdOverlays();
         }
     }`
 if (!vaftBase.includes(oldBannerBlock)) throw new Error('vaft updateAdblockBanner block changed upstream — update tools/build.mjs')

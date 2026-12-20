@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.12] - 2026-12-20
+
+### Fixed
+- Twitch: the blank-screen ad message now appears on mobile (`m.twitch.tv`, which uses `[data-a-target="video-player"]` instead of `.video-player`), attaches when the player mounts after the first ad poll, fits small mobile players cleanly, and shows whenever all backups are ad-laden on a black screen.
+
 ## [0.8.11] - 2026-12-20
 
 ### Changed

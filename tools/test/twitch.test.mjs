@@ -147,8 +147,65 @@ assert.ok(!blockSrc.includes('innerHTML'), 'overlay must not use innerHTML')
   // 6. Paused before the ad, with the stream in view: left alone
   brightness = 120; video.paused = true
   ctx._update(blanked); tick(); tick(); assert.deepEqual([video.paused, card()], [true, false])
+  ctx._update({ hasAds: false })
+  // 7. All backups ad-laden on black video (even before ConsecutiveAllStrippedPolls > 0): card shows
+  brightness = 0; video.paused = false
+  ctx._update({ hasAds: true, isStrippingAdSegments: true, allBackupsAdLaden: true, activeBackupPlayerType: 'autoplay', adBlank: false, adRemainingMs: 15000 })
+  assert.equal(card(), true, 'allBackupsAdLaden with black screen must show card')
+  ctx._update({ hasAds: false })
+}
+// 8. Mobile Twitch (m.twitch.tv): no .video-player class, late-mounted [data-a-target="video-player"], compact 412x232 sizing
+{
+  let now = 1_700_000_000_000
+  let tickFn = null
+  const makeEl = (tag) => {
+    const el = { tag, className: '', dir: '', textContent: '', clientWidth: 412, clientHeight: 232, style: { cssText: '', display: '' }, children: [], isConnected: true }
+    el.appendChild = (c) => { el.children.push(c); return c }
+    if (tag === 'canvas') el.getContext = () => ({ drawImage () {}, getImageData: () => ({ data: new Uint8ClampedArray(16 * 9 * 4).fill(0) }) })
+    el.querySelector = (sel) => sel === '.tas-adblock-overlay' ? el.children.find((c) => c.className === 'tas-adblock-overlay') || null : null
+    return el
+  }
+  let mountedPlayer = null
+  const video = { readyState: 0, videoWidth: 0, currentTime: 0, paused: false, ended: false }
+  const ctx = {
+    Date: { now: () => now },
+    Math, String, Object,
+    setInterval: (fn) => { tickFn = fn; return 99 },
+    clearInterval: (id) => { if (id === 99) tickFn = null },
+    document: {
+      documentElement: { lang: 'ar' },
+      createElement: makeEl,
+      querySelector: (s) => s === '[data-a-target="video-player"]' ? mountedPlayer : null
+    },
+    navigator: { language: 'ar-SA' },
+    window: { addEventListener () {} },
+    console: { log () {} },
+    cachedPlayerRootDiv: null,
+    isActivelyStrippingAds: false,
+    playerBufferState: { isLive: true, contentType: 'live', loggedBannerNotLive: false, userPauseIntent: false },
+    getPlayerVideoElement: () => video,
+    getPlayerAndState: () => null,
+    isDocumentHidden: () => false,
+    isPlayerBufferingPause: () => false,
+    playPlayer () {},
+    hideTwitchAdOverlays () {}
+  }
+  vm.runInNewContext(blockSrc + '\nthis._update = updateAdblockBanner;', ctx)
+  // First poll arrives BEFORE m.twitch.tv mounts [data-a-target="video-player"]
+  ctx._update({ hasAds: true, isStrippingAdSegments: true, allBackupsAdLaden: true, activeBackupPlayerType: 'autoplay', adBlank: false, adRemainingMs: 20000 })
+  assert.ok(typeof tickFn === 'function', 'ticking armed while waiting for mobile player mount')
+  // Mobile player mounts on next tick
+  mountedPlayer = makeEl('div')
+  now += 1000; tickFn()
+  const overlay = mountedPlayer.children[0]
+  assert.ok(overlay, 'overlay attached to [data-a-target="video-player"] on m.twitch.tv')
+  assert.equal(overlay.style.display, 'block')
+  assert.equal(overlay._tasRefs.stage.style.display, 'flex')
+  assert.equal(overlay._tasRefs.stage.style.inset, '0', 'compact mobile layout inset')
+  assert.equal(overlay._tasRefs.title.style.fontSize, '13px', 'compact mobile font size')
+  assert.ok(overlay._tasRefs.count.textContent.includes('19'), overlay._tasRefs.count.textContent)
 }
 ok('Twitch card never covers a running stream, and the stream cannot be paused behind it')
-ok('Twitch blank-screen card localizes in 30 languages and ticks countdown live')
+ok('Twitch blank-screen card works on desktop and mobile m.twitch.tv in 30 languages')
 
 console.log(`\n${n} Twitch tests passed`)
