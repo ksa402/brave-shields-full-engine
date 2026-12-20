@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.8.10] - 2026-12-20
 
 ### Added
 - Plus: when Twitch stitches an ad into every stream and the player goes blank, an in-player message explains why and counts down until the stream resumes (in all 30 languages).
@@ -12,6 +12,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - MV2 and Firefox warning pages can no longer be opened in a nested sandboxed iframe.
 
 ### Fixed
+- Chromium: "Forget me" no longer requests clearing the removed `webSQL` data type, eliminating the error in the extensions page.
 - Importing a backup refreshes the right-click menu into the imported language immediately.
 - Failing to load a language file falls back to English instead of failing to open.
 

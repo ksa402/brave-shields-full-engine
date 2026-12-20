@@ -32,7 +32,7 @@ const browserEnv = {
       chrome.browsingData.remove({ hostnames: hosts }, { cookies: true, localStorage: true, indexedDB: true, serviceWorkers: true }, done)
     } else {
       chrome.browsingData.remove({ origins: hosts.flatMap((h) => [`https://${h}`, `http://${h}`]) },
-        { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true, webSQL: true }, done)
+        { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true }, done)
     }
   })
 }
