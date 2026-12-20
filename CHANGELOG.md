@@ -3,6 +3,21 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Plus: when Twitch stitches an ad into every stream and the player goes blank, an in-player message explains why and counts down until the stream resumes (in all 30 languages).
+
+### Security
+- MV2 and Firefox warning pages can no longer be opened in a nested sandboxed iframe.
+
+### Fixed
+- Importing a backup refreshes the right-click menu into the imported language immediately.
+- Failing to load a language file falls back to English instead of failing to open.
+
+### Changed
+- Releases run the Chrome and Firefox end-to-end tests before publishing.
+
 ## [0.8.9] - 2026-12-19
 
 ### Fixed
@@ -12,6 +27,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - A package for the Firefox add-ons store. It's updated by the store, not from GitHub.
 
 ## [0.8.8] - 2026-12-19
+
+### Fixed
+- Long words and menus no longer overflow the panel with wide fonts, such as in Norwegian.
+
+## [0.8.7] - 2026-12-19
 
 ### Added
 - The panel, settings, right-click menu and element picker in 28 more languages, 30 in all. They follow your browser, or pick one at the top of Advanced settings.

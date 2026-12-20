@@ -174,6 +174,10 @@
   "wider": "Wider",
   "narrower": "Narrower",
   "badSelector": "Invalid selector",
+  "twitchAdTitle": "Twitch ad blocked — at least you’re not watching it",
+  "twitchAdCountdown": "Stream resumes in ~{n}s",
+  "twitchAdSoon": "Stream resumes shortly…",
+  "twitchAdReason": "Twitch stitches this ad into every stream on its servers. Only a proxy can avoid the blank screen completely.",
   "descPlus": "An unofficial port of Brave Shields with extras: popunder and Twitch ad blocking, and optional tools from other blockers.",
   "descBrave": "An unofficial port of Brave Shields: Brave’s ad-block engine, lists and privacy features, with nothing added."
 }

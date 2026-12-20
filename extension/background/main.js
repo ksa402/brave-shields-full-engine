@@ -21,6 +21,7 @@ import { handleShared, allowed } from './messages.js'
 import { forget } from './forget.js'
 import { standIns } from './standins.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
+import { loadText } from '../shared/lang.js'
 import { addNonce } from './csp.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
@@ -357,6 +358,13 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
   const g = settings.global
   const exceptions = webcompatExceptions(topUrl)
   const twitch = shouldBlockTwitchAds(hostOf(url), s, g)
+  const twitchOverlay = twitch ? await loadText().then(({ dir, t }) => ({
+    dir,
+    title: t('twitchAdTitle'),
+    countdown: t('twitchAdCountdown', '{n}'),
+    soon: t('twitchAdSoon'),
+    reason: t('twitchAdReason')
+  }), () => null) : null
   return {
     shields: true,
     gpc: g.gpc,
@@ -364,6 +372,7 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
     forceEnglish: g.forceEnglish,
     cspNonce: nonces.get(`${tabId}:${frameId}`),
     twitchAdblock: twitch,
+    twitchOverlay,
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
     farbling: s.fingerprinting === 'off'
       ? null
@@ -464,7 +473,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------------------------------------- startup
 settings.onChange(async (e) => {
-  if (e.type === 'global' && e.keys.includes('language')) createMenus()
+  if (e.type === 'all' || (e.type === 'global' && e.keys.includes('language'))) createMenus()
   if (e.type === 'global' && e.keys.every((k) => ['lastListUpdate', 'listUpdateHours', 'language'].includes(k))) return
   if (e.type === 'all' || (e.type === 'global' && e.keys.some((k) => ['lists', 'customFilters', 'autoRegionalLists', 'subscriptions'].includes(k)))) await engine.load()
   await applyControls(settings)

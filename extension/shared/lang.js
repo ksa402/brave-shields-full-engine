@@ -44,10 +44,22 @@ export function pickLang (choice, browserLang) {
   return Object.hasOwn(LANGS, lang) ? lang : 'en'
 }
 
+async function fetchLocale (lang) {
+  const res = await fetch(chrome.runtime.getURL(`ui/locales/${lang}.json`))
+  if (!res.ok) throw new Error(res.status)
+  return res.json()
+}
+
 // Straight from storage: the background may have just woken up, with nothing loaded yet
 export async function loadText () {
   const { global } = await chrome.storage.local.get('global')
-  const lang = pickLang(global?.language, chrome.i18n.getUILanguage())
-  const text = await (await fetch(chrome.runtime.getURL(`ui/locales/${lang}.json`))).json()
+  let lang = pickLang(global?.language, chrome.i18n.getUILanguage())
+  let text
+  try {
+    text = await fetchLocale(lang)
+  } catch {
+    lang = 'en'
+    text = await fetchLocale('en')
+  }
   return { lang, dir: RTL.includes(lang) ? 'rtl' : 'ltr', t: (k, n) => (text[k] ?? k).replace('{n}', n) }
 }

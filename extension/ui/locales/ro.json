@@ -174,6 +174,10 @@
   "wider": "Mai larg",
   "narrower": "Mai restrâns",
   "badSelector": "Selector nevalid",
+  "twitchAdTitle": "Reclamă Twitch blocată — măcar nu ești nevoit să o urmărești",
+  "twitchAdCountdown": "Transmisiunea revine în ~{n} s",
+  "twitchAdSoon": "Transmisiunea revine imediat…",
+  "twitchAdReason": "Twitch inserează această reclamă pe server în toate fluxurile. Doar un proxy poate evita complet ecranul negru.",
   "descPlus": "Versiune neoficială Brave Shields cu funcții în plus: blochează ferestre pop-under și reclame Twitch, cu instrumente opționale.",
   "descBrave": "Versiune neoficială Brave Shields: motorul de blocare, listele și funcțiile de confidențialitate Brave, fără adăugiri."
 }

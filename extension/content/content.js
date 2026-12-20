@@ -119,7 +119,7 @@
       parts.push(`(${self.__shieldsPageProtections.toString()})(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish })});`)
     }
     if (cfg.twitchAdblock && !cfg.skipTwitchVaft && self.__shieldsTwitchVaft) {
-      parts.push(self.__shieldsTwitchVaft)
+      parts.push(`(function(__shieldsTwitchText){\n${self.__shieldsTwitchVaft}\n})(${JSON.stringify(cfg.twitchOverlay || null)});`)
     }
     const c = cfg.cosmetic
     if (c && c.injectedScript) {

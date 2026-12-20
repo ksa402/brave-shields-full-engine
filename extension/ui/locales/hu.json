@@ -174,6 +174,10 @@
   "wider": "Bővebb",
   "narrower": "Szűkebb",
   "badSelector": "Érvénytelen kijelölő",
+  "twitchAdTitle": "Twitch-reklám blokkolva — legalább nem kell nézned",
+  "twitchAdCountdown": "A közvetítés kb. {n} mp múlva folytatódik",
+  "twitchAdSoon": "A közvetítés mindjárt folytatódik…",
+  "twitchAdReason": "A Twitch ezt a reklámot szerveroldalon minden minőségbe beilleszti. A fekete képernyő teljesen csak proxyval kerülhető el.",
   "descPlus": "A Brave Shields nem hivatalos változata extrákkal: háttérablakok és Twitch-hirdetések tiltása, választható eszközök.",
   "descBrave": "A Brave Shields nem hivatalos változata: a Brave blokkolómotorja, listái és adatvédelmi funkciói, hozzáadás nélkül."
 }

@@ -22,6 +22,7 @@ import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { forget } from './forget.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
+import { loadText } from '../shared/lang.js'
 import { SCRIPTLETS } from './scriptlets.js'
 import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
@@ -349,6 +350,13 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
   const g = settings.global
   const exceptions = webcompatExceptions(topUrl)
   const twitch = shouldBlockTwitchAds(hostOf(url), s, g)
+  const twitchOverlay = twitch ? await loadText().then(({ dir, t }) => ({
+    dir,
+    title: t('twitchAdTitle'),
+    countdown: t('twitchAdCountdown', '{n}'),
+    soon: t('twitchAdSoon'),
+    reason: t('twitchAdReason')
+  }), () => null) : null
   return {
     shields: true,
     gpc: g.gpc,
@@ -357,6 +365,7 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
     skipMainWorldProtections: true, // see runInPage()
     skipTwitchVaft: true, // MV3 injects twitch/vaft.js directly via registered MAIN-world content script
     twitchAdblock: twitch,
+    twitchOverlay,
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
     farbling: s.fingerprinting === 'off'
       ? null
@@ -402,6 +411,7 @@ function runInPage (tabId, frameId, documentId, cfg) {
   }
   const run = (func, args) => chrome.scripting.executeScript({ target: frameTarget(tabId, frameId, documentId), world: 'MAIN', injectImmediately: true, func, args }).catch(() => {})
   if (cfg.farbling || cfg.gpc || cfg.forceEnglish) run(pageProtections, [{ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish }])
+  if (cfg.twitchOverlay) run((o) => window.dispatchEvent(new CustomEvent('shields-twitch-i18n', { detail: o })), [cfg.twitchOverlay])
   for (const [key, calls] of scriptletCalls(script)) run(SCRIPTLETS[key], [calls, cfg.deAmp])
 }
 
@@ -491,7 +501,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 
 // ---------------------------------------- settings sync & lifecycle
 settings.onChange(async (e) => {
-  if (e.type === 'global' && e.keys.includes('language')) createMenus()
+  if (e.type === 'all' || (e.type === 'global' && e.keys.includes('language'))) createMenus()
   if (e.type === 'global' && e.keys.every((k) => ['lastListUpdate', 'listUpdateHours', 'language'].includes(k))) return
   if (e.type === 'all' || (e.type === 'global' && e.keys.some((k) => ['lists', 'customFilters', 'autoRegionalLists', 'subscriptions'].includes(k)))) {
     await engine.load()

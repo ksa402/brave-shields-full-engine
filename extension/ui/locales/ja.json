@@ -174,6 +174,10 @@
   "wider": "広げる",
   "narrower": "狭める",
   "badSelector": "セレクターが無効です",
+  "twitchAdTitle": "Twitchの広告をブロック中 — 少なくとも広告を見ずに済みます",
+  "twitchAdCountdown": "あと約{n}秒で配信に戻ります",
+  "twitchAdSoon": "まもなく配信に戻ります…",
+  "twitchAdReason": "Twitchがサーバー側ですべてのストリームに広告を挿入しているため、黒い画面を完全に避けるにはプロキシが必要です。",
   "descPlus": "Brave Shields の非公式版に機能を追加。ポップアンダーと Twitch の広告をブロックし、ほかのブロッカー由来のツールも選べます。",
   "descBrave": "Brave Shields の非公式版。Brave の広告ブロックエンジン、リスト、プライバシー機能だけを、何も加えずに提供します。"
 }

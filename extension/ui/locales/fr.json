@@ -174,6 +174,10 @@
   "wider": "Élargir",
   "narrower": "Réduire",
   "badSelector": "Sélecteur non valide",
+  "twitchAdTitle": "Pub Twitch bloquée — au moins, vous ne la regardez pas",
+  "twitchAdCountdown": "Le stream reprend dans ~{n} s",
+  "twitchAdSoon": "Le stream reprend dans un instant…",
+  "twitchAdReason": "Twitch insère cette pub côté serveur dans tous les flux. Seul un proxy permet d’éviter totalement l’écran noir.",
   "descPlus": "Version non officielle de Brave Shields avec des extras : blocage des pop-unders et des pubs Twitch, outils facultatifs.",
   "descBrave": "Version non officielle de Brave Shields : le moteur de blocage, les listes et la protection de Brave, sans rien de plus."
 }

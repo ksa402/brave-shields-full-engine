@@ -174,6 +174,10 @@
   "wider": "擴大",
   "narrower": "縮小",
   "badSelector": "選擇器無效",
+  "twitchAdTitle": "已封鎖 Twitch 廣告 — 至少現在不用看煩人的廣告了",
+  "twitchAdCountdown": "直播約在 {n} 秒後恢復",
+  "twitchAdSoon": "直播即將恢復…",
+  "twitchAdReason": "Twitch 會在伺服器端將此廣告插入所有畫質串流中，只有透過代理伺服器才能完全避免黑畫面。",
   "descPlus": "Brave Shields 的非官方版本，並附加額外功能：封鎖背後彈出廣告與 Twitch 廣告，以及來自其他封鎖工具的選用功能。",
   "descBrave": "Brave Shields 的非官方版本：Brave 的廣告封鎖引擎、清單與隱私功能，不含任何額外內容。"
 }

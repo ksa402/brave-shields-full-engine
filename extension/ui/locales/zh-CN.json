@@ -174,6 +174,10 @@
   "wider": "扩大",
   "narrower": "缩小",
   "badSelector": "选择器无效",
+  "twitchAdTitle": "已拦截 Twitch 广告 — 至少现在不用看烦人的广告了",
+  "twitchAdCountdown": "直播约在 {n} 秒后恢复",
+  "twitchAdSoon": "直播即将恢复…",
+  "twitchAdReason": "Twitch 会在服务器端将此广告插入所有清晰度流中，只有通过代理才能完全避免黑屏。",
   "descPlus": "Brave Shields 的非官方版本，并附带额外功能：拦截背投广告和 Twitch 广告，以及来自其他拦截器的可选工具。",
   "descBrave": "Brave Shields 的非官方版本：Brave 的广告拦截引擎、列表和隐私功能，不含任何额外内容。"
 }

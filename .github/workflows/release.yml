@@ -33,6 +33,16 @@ jobs:
       - run: npm run build
       - run: npm test
 
+      # Real browsers, against a local server. Both are preinstalled on the runner.
+      - name: End-to-end (Chrome, Firefox)
+        run: |
+          status=0
+          for e in brave plus; do
+            node tools/test/e2e.mjs chromium-mv3 "$(which google-chrome)" $e || status=1
+            TRACE=1 node tools/test/e2e.mjs firefox "$(which firefox)" $e || status=1
+          done
+          exit $status
+
       # <edition>-<platform>: brave|plus, chromium-mv3|chromium-mv2|firefox.
       # No version in the file names: the README's download buttons and the
       # extension's updater rely on them.

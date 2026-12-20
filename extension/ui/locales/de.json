@@ -174,6 +174,10 @@
   "wider": "Größer",
   "narrower": "Kleiner",
   "badSelector": "Ungültiger Selektor",
+  "twitchAdTitle": "Twitch-Werbung blockiert — immerhin musst du sie nicht ansehen",
+  "twitchAdCountdown": "Stream läuft in ca. {n} Sek. weiter",
+  "twitchAdSoon": "Stream läuft gleich weiter…",
+  "twitchAdReason": "Twitch fügt diese Werbung serverseitig in alle Streams ein. Nur ein Proxy kann den schwarzen Bildschirm komplett vermeiden.",
   "descPlus": "Inoffizielle Version von Brave Shields mit Extras: blockiert Pop-unders und Twitch-Werbung, dazu optionale Werkzeuge.",
   "descBrave": "Inoffizielle Version von Brave Shields: Braves Blocker-Engine, Listen und Datenschutzfunktionen, ohne Zusätze."
 }

@@ -160,11 +160,21 @@ ok('every language is complete')
   chrome.storage = { local: { get: async () => ({ global: { language: 'ja' } }) } }
   chrome.i18n = { getUILanguage: () => 'en-US' }
   chrome.runtime = { getURL: (p) => p }
-  globalThis.fetch = async (p) => new Response(fs.readFileSync(path.join(root, 'extension', p)))
-  const { lang, t } = await loadText()
-  Object.assign(chrome, { storage, i18n, runtime }); globalThis.fetch = realFetch
-  assert.equal(lang, 'ja'); assert.equal(t('block'), 'ブロック')
-  ok('chosen language is used right after the background wakes up')
+  try {
+    globalThis.fetch = async (p) => new Response(fs.readFileSync(path.join(root, 'extension', p)))
+    const { lang, t } = await loadText()
+    assert.equal(lang, 'ja'); assert.equal(t('block'), 'ブロック')
+    globalThis.fetch = async (p) => p.endsWith('/ja.json') ? new Response('', { status: 404 }) : new Response(fs.readFileSync(path.join(root, 'extension', p)))
+    const fallback = await loadText()
+    assert.equal(fallback.lang, 'en'); assert.equal(fallback.dir, 'ltr'); assert.equal(fallback.t('block'), 'Block')
+  } finally {
+    Object.assign(chrome, { storage, i18n, runtime }); globalThis.fetch = realFetch
+  }
+  const events = []
+  settings.onChange((e) => { events.push(e.type) })
+  await settings.importData(copy)
+  assert.equal(events.at(-1), 'all')
+  ok('chosen language is used right after the background wakes up, falling back to English')
 }
 {
   const dir = path.join(root, 'dist', 'plus-firefox-store'); const m = JSON.parse(fs.readFileSync(path.join(dir, 'manifest.json'), 'utf8')); const self = JSON.parse(fs.readFileSync(path.join(root, 'dist', 'plus-firefox', 'manifest.json'), 'utf8'))
@@ -386,7 +396,16 @@ ok('scriptlets packaged for Chrome')
   const own = st.address(standInKey(noop), 'script')
   assert.deepEqual([own, st.address(standInKey(noop), 'xmlhttprequest'), st.address('data:text/plain,other', 'script')], ['chrome-extension://me/redirects/a_b.js?' + st.secret, standInKey(noop), 'data:text/plain,other'])
   assert.deepEqual([own, own.slice(0, -1), 'chrome-extension://me/redirects/a_b.js'].map((url) => st.refuses({ url, type: 'script', initiator: 'https://x.com' })), [false, true, true])
-  assert.deepEqual([['main_frame', 'https://x.com'], ['sub_frame', 'https://x.com'], ['script', 'chrome-extension://me']].map(([type, initiator]) => st.refuses({ url: 'chrome-extension://me/pages/https.html', type, initiator })), [false, true, false])
+  assert.deepEqual([
+    ['main_frame', 'https://x.com'],
+    ['sub_frame', 'https://x.com'],
+    ['sub_frame', 'null'],
+    ['sub_frame', undefined],
+    ['script', 'chrome-extension://me'],
+    ['script', 'chrome-extension://me2']
+  ].map(([type, initiator]) => st.refuses({ url: 'chrome-extension://me/pages/https.html', type, initiator })), [false, true, true, true, false, true])
+  assert.equal(st.refuses({ url: 'moz-extension://me/pages/https.js', type: 'script', originUrl: 'moz-extension://me/pages/https.html' }), false)
+  assert.equal(st.refuses({ url: 'moz-extension://me/pages/https.html', type: 'sub_frame', originUrl: 'https://x.com/frame' }), true)
   chrome.runtime.getURL = getURL
   for (const p of ['plus-chromium-mv2', 'brave-chromium-mv2', 'plus-firefox', 'brave-firefox']) {
     const dir = path.join(root, 'dist', p); const files = fs.readdirSync(path.join(dir, 'redirects'))

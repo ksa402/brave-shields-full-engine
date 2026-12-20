@@ -31,7 +31,10 @@ export class StandIns {
   refuses (d) {
     const u = new URL(d.url)
     if (u.pathname.startsWith('/redirects/')) return u.search !== '?' + this.secret
-    return d.type !== 'main_frame' && /^https?:/.test(d.initiator || '')
+    if (d.type === 'main_frame') return false
+    const own = `${u.protocol}//${u.host}`
+    const from = d.initiator || d.originUrl || ''
+    return from !== own && !from.startsWith(own + '/')
   }
 
   listen () {
