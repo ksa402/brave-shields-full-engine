@@ -13,6 +13,8 @@ const REPO = 'ksa402/brave-shields-full-engine'
 export const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
 export const RELEASES = `https://github.com/${REPO}/releases/latest`
 
+const fileName = (pkg) => `shields-${pkg}.${pkg.endsWith('firefox') ? 'xpi' : 'zip'}`
+
 export function newer (a, b) {
   const parse = (v) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(v)?.slice(1).map(Number)
   const [x, y] = [parse(a), parse(b)]
@@ -27,11 +29,29 @@ export function newer (a, b) {
 export function pickRelease (release, pkg = PACKAGE) {
   if (!release || release.draft || release.prerelease) return null
   const version = String(release.tag_name || '').replace(/^v/, '')
-  const asset = (release.assets || []).find((a) => a.name === `shields-${pkg}.${pkg.endsWith('firefox') ? 'xpi' : 'zip'}`)
+  const asset = (release.assets || []).find((a) => a.name === fileName(pkg))
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest || '')?.[1]
   const prefix = `https://github.com/${REPO}/releases/download/`
   if (!asset || !sha256 || !asset.browser_download_url.startsWith(prefix)) return null
   return { version, name: asset.name, url: asset.browser_download_url, sha256, page: `https://github.com/${REPO}/releases/tag/v${version}` }
+}
+
+// GitHub's API answers 60 times an hour per network, which a shared one uses up
+// quickly. Its ordinary pages have no such limit: the address of the latest release
+// ends in its version. They don't give the checksum, so what this finds can be
+// downloaded, but not installed by the extension (sha256: null).
+export async function findRelease (pkg = PACKAGE) {
+  const look = (url) => fetch(url, { method: 'HEAD', cache: 'no-cache', credentials: 'omit' })
+  const latest = await look(RELEASES)
+  const prefix = `https://github.com/${REPO}/releases/`
+  const version = latest.url.startsWith(prefix + 'tag/v') ? latest.url.slice((prefix + 'tag/v').length) : ''
+  if (!latest.ok || !/^\d+\.\d+\.\d+$/.test(version)) throw new Error(`GitHub: HTTP ${latest.status}`)
+  const name = fileName(pkg)
+  const url = `${prefix}download/v${version}/${name}`
+  const file = await look(url)
+  if (file.status === 404) return null // not there yet
+  if (!file.ok) throw new Error(`GitHub: HTTP ${file.status}`)
+  return { version, name, url, sha256: null, page: `${prefix}tag/v${version}` }
 }
 
 // ---------------------------------------------------------------- zip ---
@@ -63,6 +83,7 @@ export async function unzip (buffer) {
 }
 
 export async function download (release) {
+  if (!release.sha256) throw new Error('no checksum to verify the download with')
   const r = await fetch(release.url, { credentials: 'omit' })
   if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`)
   const buffer = await r.arrayBuffer()

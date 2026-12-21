@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.16] - 2026-12-22
+
+### Fixed
+- "Check now" failed with "GitHub: HTTP 403" once a network had asked GitHub 60 times in an hour, which is easily reached on a shared one. It now finds the new version another way.
+- README: the engine is newer than the one in Brave, not the same version.
+
 ## [0.8.15] - 2026-12-22
 
 ### Changed
@@ -245,6 +251,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.8.16]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.16
 [0.8.15]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.15
 [0.8.14]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.14
 [0.8.13]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.13

@@ -177,11 +177,12 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 |---|---|---|
 | Packages | Chromium MV3, Chromium MV2, Firefox | Chromium MV3 |
 | Engine checks requests live | ✅ MV2 and Firefox | ❌ |
-| `adblock-rust` | 0.13.7, the revision current Brave uses | 0.12 |
+| `adblock-rust` | 0.13.7 (Brave 1.101 has 0.13.3) | 0.12 |
 | Lists | Brave's catalog, plus optional AdGuard lists | EasyList, EasyPrivacy, uBO, Peter Lowe |
 | List updates | Every 24 hours | With each build |
 | Farbling, debouncing, query filtering, HTTPS upgrades, GPC | ✅ | ❌ |
 | Popunder blocking | ✅ | ❌ |
+| English for every site | Optional | Optional, with a US time zone too |
 | YouTube | Brave's and uBO's scriptlets | Its own dedicated scripts |
 | Twitch | TwitchAdSolutions | TwitchAdSolutions-based |
 

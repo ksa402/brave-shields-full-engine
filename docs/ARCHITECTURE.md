@@ -74,7 +74,7 @@ Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `s
 
 ## Updates
 
-`background/updates.js` asks GitHub for the latest release once a day. The panel links to it on GitHub, and the settings page to the right file. If the user has chosen the extension's folder, `shared/updater.js` can also install it from the settings page, through the File System Access API, in this order: permission for the folder, proof that it's the extension's own folder (a file written there must be readable through the extension's address), download, SHA-256 against GitHub's `digest`, version and package name, then only the files that changed, with `manifest.json` last, then `runtime.reload()`.
+`background/updates.js` asks GitHub for the latest release once a day. If its API refuses (60 questions an hour per network), the address of the releases page gives the version instead: enough for a download, but without a checksum, so not for a one-click install. The panel links to it on GitHub, and the settings page to the right file. If the user has chosen the extension's folder, `shared/updater.js` can also install it from the settings page, through the File System Access API, in this order: permission for the folder, proof that it's the extension's own folder (a file written there must be readable through the extension's address), download, SHA-256 against GitHub's `digest`, version and package name, then only the files that changed, with `manifest.json` last, then `runtime.reload()`.
 
 The release workflow must keep the file names `shields-<edition>-<package>.zip`.
 

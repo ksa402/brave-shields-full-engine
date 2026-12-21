@@ -311,6 +311,14 @@ serve(zip([['manifest.json', '{"version":"9.0.0"}'], ['evil.js', 'x']])); await 
 for (const [files, why] of [[[['manifest.json', '{"version":"8.0.0"}'], good[1]], /wrong version/], [[good[0], ['shared/package.js', "'brave-firefox'"]], /another package/]]) {
   serve(zip(files)); await assert.rejects(U.download(U.pickRelease(rel({ digest: 'sha256:' + sha(zip(files)) }))), why)
 }
+// without GitHub's API
+const gh = 'https://github.com/ksa402/brave-shields-full-engine/releases/'
+const pages = (at, file) => { globalThis.fetch = async (url) => url.endsWith('/latest') ? { ok: true, status: 200, url: at } : { ok: file === 200, status: file, url } }
+pages(gh + 'tag/v9.0.0', 200); const plain = await U.findRelease('plus-chromium-mv2')
+assert.deepEqual([plain.version, plain.url, plain.sha256, plain.page], ['9.0.0', gh + 'download/v9.0.0/shields-plus-chromium-mv2.zip', null, gh + 'tag/v9.0.0'])
+await assert.rejects(U.download(plain), /checksum/)
+pages(gh + 'tag/v9.0.0', 404); assert.equal(await U.findRelease('plus-firefox'), null)
+for (const at of ['https://evil.example/releases/tag/v9.0.0', gh + 'tag/v9.0.0/x', gh]) { pages(at, 200); await assert.rejects(U.findRelease()) }
 globalThis.fetch = realFetch
 // a folder in memory, with the File System Access methods the updater uses
 const writes = []

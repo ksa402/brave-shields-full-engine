@@ -13,13 +13,14 @@ function render () {
     : `v${state.version}` + (state.checkedAt ? ` · ${t('updateLatest')}` : '')
   $('updateChecked').textContent = state.checkedAt ? `${t('updateChecked')}: ${new Date(state.checkedAt).toLocaleString(lang)}` : ''
   const self = canSelfUpdate()
+  const verified = self && !!release?.sha256 // without a checksum it's a download only
   // One click once the folder is known. Before that, the download, and setting it up is optional.
-  $('installUpdate').hidden = !release || !self || !folder
-  $('downloadUpdate').hidden = !release || (self && !!folder)
-  $('setupUpdate').hidden = !release || !self || !!folder
+  $('installUpdate').hidden = !verified || !folder
+  $('downloadUpdate').hidden = !release || (verified && !!folder)
+  $('setupUpdate').hidden = !verified || !!folder
   $('updateNotes').hidden = !release
   if (release) { $('updateNotes').href = release.page; $('downloadUpdate').href = release.url }
-  $('updateHelp').hidden = !release
+  $('updateHelp').hidden = !release || (self && !verified)
   $('updateHelp').textContent = !self ? t('updateManual') : folder ? '' : `${t('setupUpdate')}: ${t('updatePick')}`
 }
 

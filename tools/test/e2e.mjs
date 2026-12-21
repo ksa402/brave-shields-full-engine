@@ -38,6 +38,7 @@ async function until (fn, ms = 10000) {
 const FARBLED = `(w) => { const b = new w.AudioBuffer({ length: 8, sampleRate: 44100 }); b.copyToChannel(new w.Float32Array(8).fill(1), 0); return b.getChannelData(0)[0] !== 1 }`
 const seen = [] // { scheme, host, url, headers }
 let githubAsked = 0
+let githubLimit = false // as after 60 questions in an hour
 const reports = [] // bodies sent to the report service
 const page = (body, head = '') => `<!doctype html><title>t</title>${head}<body style="margin:0">${body}`
 const RELEASE = { body: Buffer.from('not the file that was announced') }
@@ -47,8 +48,10 @@ function handler (scheme) {
     const u = new URL(req.url, `${scheme}://${host}`)
     seen.push({ scheme, host, url: u.href, headers: req.headers })
     const send = (type, body, headers = {}, status = 200) => { res.writeHead(status, { 'content-type': type, 'cache-control': 'no-store', 'access-control-allow-origin': '*', ...headers }); res.end(body) }
+    if (u.hostname === 'github.com' && u.pathname.endsWith('/releases/latest')) return send('text/html', '', { location: '/ksa402/brave-shields-full-engine/releases/tag/v99.0.0' }, 302)
     if (u.hostname === 'api.github.com') {
       githubAsked++
+      if (githubLimit) return send('application/json', '{}', {}, 403)
       const name = `shields-${edition}-${pkg}.${ff ? 'xpi' : 'zip'}`
       return send('application/json', JSON.stringify({ tag_name: 'v99.0.0', assets: [{ name, digest: 'sha256:' + '0'.repeat(64), browser_download_url: 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v99.0.0/' + name }] }))
     }
@@ -636,6 +639,15 @@ try {
   const found = await msg({ type: 'checkUpdate' })
   if (store) check('the store package never asks GitHub for updates', !found.release && !hit('api.github.com').length && !githubAsked, found)
   else check('new release found on GitHub, for this package', !before99.release && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
+  if (!store) {
+    githubLimit = true
+    const limited = await msg({ type: 'checkUpdate' })
+    check('GitHub refusing for an hour is no error', !limited.error && limited.release?.version === '99.0.0' && !!limited.release.sha256, limited)
+    if (!ff) await ui.run('chrome.storage.local.remove("update")')
+    if (!ff) { const fresh = await msg({ type: 'checkUpdate' }); check('... even the first time, for a download', !fresh.error && fresh.release?.version === '99.0.0' && fresh.release.sha256 === null, fresh) }
+    githubLimit = false
+    await msg({ type: 'checkUpdate' })
+  }
   if (!ff) {
     const o = await open(`chrome-extension://${id}/options/options.html#updates`)
     check('lists update every 24 hours by default', await until(() => o.run('document.getElementById("listUpdateHours").value === "24"')))
