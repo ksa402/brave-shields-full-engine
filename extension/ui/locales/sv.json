@@ -86,7 +86,7 @@
   "noPrefetch": "Förinläs inte länkar innan du klickar på dem",
   "noNotifications": "Blockera frågor om att få visa aviseringar",
   "cspReports": "Blockera rapporter om säkerhetspolicy (CSP)",
-  "forceEnglish": "Be webbplatser om deras engelska version (USA)",
+  "forceEnglish": "Uppge engelska (US) som mitt språk för alla webbplatser",
   "noPings": "Inaktivera länkpingar och annons-API:er i Chrome",
   "googleTitle": "Google Sök",
   "googleHint": "Rensar upp resultatsidan på alla språk. Av tills du slår på det.",

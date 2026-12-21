@@ -86,7 +86,7 @@
   "noPrefetch": "按下連結前不預先載入",
   "noNotifications": "封鎖通知權限要求",
   "cspReports": "封鎖安全性政策（CSP）報告",
-  "forceEnglish": "向網站要求英文（美國）版本",
+  "forceEnglish": "告訴所有網站我的語言是英文 (US)",
   "noPings": "停用連結點擊 ping 與 Chrome 的廣告 API",
   "googleTitle": "Google 搜尋",
   "googleHint": "精簡搜尋結果頁面，適用於任何語言。預設關閉，需要由你開啟。",

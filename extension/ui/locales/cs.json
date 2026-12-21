@@ -86,7 +86,7 @@
   "noPrefetch": "Nenačítat odkazy předem, než na ně kliknete",
   "noNotifications": "Blokovat žádosti o povolení oznámení",
   "cspReports": "Blokovat hlášení bezpečnostních zásad (CSP)",
-  "forceEnglish": "Žádat weby o anglickou verzi (USA)",
+  "forceEnglish": "Všem webům hlásit, že mým jazykem je angličtina (US)",
   "noPings": "Vypnout pingy odkazů a reklamní API prohlížeče Chrome",
   "googleTitle": "Vyhledávání Google",
   "googleHint": "Pročistí stránku s výsledky v jakémkoli jazyce. Vypnuto, dokud to nezapnete.",

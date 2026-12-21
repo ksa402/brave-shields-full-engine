@@ -86,7 +86,7 @@
   "noPrefetch": "Jangan muat tautan sebelum diklik",
   "noNotifications": "Blokir permintaan izin notifikasi",
   "cspReports": "Blokir laporan kebijakan keamanan (CSP)",
-  "forceEnglish": "Minta situs menampilkan versi bahasa Inggris (AS)",
+  "forceEnglish": "Beri tahu semua situs bahwa bahasa saya Inggris (US)",
   "noPings": "Nonaktifkan ping klik tautan dan API iklan Chrome",
   "googleTitle": "Google Penelusuran",
   "googleHint": "Merapikan halaman hasil dalam bahasa apa pun. Nonaktif sampai Anda mengaktifkannya.",

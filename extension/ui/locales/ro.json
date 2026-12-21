@@ -86,7 +86,7 @@
   "noPrefetch": "Nu preîncărca linkurile înainte de clic",
   "noNotifications": "Blochează solicitările de permisiune pentru notificări",
   "cspReports": "Blochează rapoartele politicii de securitate (CSP)",
-  "forceEnglish": "Cere site-urilor versiunea în engleză (SUA)",
+  "forceEnglish": "Spune tuturor site-urilor că limba mea este engleza (US)",
   "noPings": "Dezactivează ping-urile linkurilor și API-urile publicitare din Chrome",
   "googleTitle": "Căutare Google",
   "googleHint": "Simplifică pagina de rezultate în orice limbă. Dezactivat până îl activezi.",

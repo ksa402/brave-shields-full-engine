@@ -86,7 +86,7 @@
   "noPrefetch": "Älä lataa linkkejä ennen napsautusta",
   "noNotifications": "Estä ilmoitusten lupapyynnöt",
   "cspReports": "Estä suojauskäytännön (CSP) raportit",
-  "forceEnglish": "Pyydä sivustoilta englanninkielistä (US) versiota",
+  "forceEnglish": "Ilmoita kaikille sivustoille kielekseni englanti (US)",
   "noPings": "Poista käytöstä linkkien ping-kutsut ja Chrome-selaimen mainosrajapinnat",
   "googleTitle": "Google Haku",
   "googleHint": "Siistii tulossivun kaikilla kielillä. Pois päältä, kunnes otat sen käyttöön.",

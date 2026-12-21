@@ -37,7 +37,7 @@ export const GLOBAL_DEFAULTS = {
   noPrefetch: false, //           Don't connect to links before they're clicked
   noNotifications: false, //      Block notification permission prompts
   cspReports: false, //           Block CSP violation reports
-  forceEnglish: false, //         Ask sites for their English (US) version
+  forceEnglish: false, //         Tell every site the language is English (US)
   googleAi: false, //             Google Search: hide AI answers
   googlePaa: false, //            Google Search: hide "People also ask"
   googleAiTab: false, //          Google Search: hide the AI Mode tab

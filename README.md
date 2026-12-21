@@ -87,6 +87,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Upgrade connections to HTTPS | ✅ | ✅ |
 | Strip tracking parameters from links (`fbclid`, `gclid`, …) and skip tracking redirects | ✅ | ✅ |
 | Global Privacy Control, shorter referrers, no link-click pings, no Chrome ad APIs | ✅ | ✅ |
+| Tell every site your language is English (US) | — | ⚪ |
 | Block all scripts | ⚪ | ⚪ |
 | Forget the sites you choose when you close them: cookies and saved data are deleted | ⚪ | ⚪ |
 | Stop WebRTC from leaking your local IP address | — | ⚪ |
@@ -104,7 +105,6 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Report a site that breaks or shows ads, right from the panel and without an account | ✅ | ✅ |
 | Get told about new versions, with a link to the download or an optional one-click update (Chromium) | ✅ | ✅ |
 | Remove an element until the next reload | — | ✅ |
-| Ask sites for their English version | — | ⚪ |
 | Back up, restore and reset settings | — | ✅ |
 
 The interface speaks 30 languages and follows your browser. You can pick another one at the top of **Advanced settings**: العربية, Bahasa Indonesia, Čeština, Dansk, Deutsch, Ελληνικά, English, Español, فارسی, Français, עברית, हिन्दी, Italiano, 日本語, 한국어, Magyar, Nederlands, Norsk bokmål, Polski, Português (Brasil), Română, Русский, Suomi, Svenska, ไทย, Türkçe, Українська, Tiếng Việt, 简体中文 and 繁體中文. The names and descriptions of the filter lists stay in English. [Corrections are welcome.](CONTRIBUTING.md#translations)
@@ -115,6 +115,7 @@ The interface speaks 30 languages and follows your browser. You can pick another
 
 - **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. Tabs you open from the browser's right-click menu, and sign-in and payment windows, are never touched. If it ever closes one you wanted, open it from the blocked list in the panel. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
 - **Google Search.** The options go by the page's structure, not its words, so they work in any language. They hide the AI answer on your side. Google may still generate it.
+- **English for every site.** By default, sites already get only your first language. This option hides that one too: in requests, page scripts, dates and number formats. It isn't a complete disguise. Your time zone and IP address still show where you are, and web workers still see your real language. Sites that go by the browser's language switch to English.
 - **Reports** are sent only when you press Send, by email through [Web3Forms](https://web3forms.com/). They hold the address without its query string (you can edit it), your details, the site's Shields settings, and your extension and browser versions. You can report on GitHub instead.
 - **Cloudflare checks.** Pages and frames that verify you're human see your real browser, because randomized values can make them repeat forever. Cloudflare can read your fingerprint there. The site itself still can't.
 - **X / Twitter.** Promoted posts are taken out of the timeline itself, so they don't show up in the blocked counter.

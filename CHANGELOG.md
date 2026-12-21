@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.15] - 2026-12-22
+
+### Changed
+- Plus: "Ask sites for their English (US) version" is now "Tell every site my language is English (US)" and hides your real language in more places: date and number formats, frames a page creates, and requests made by its scripts. It's still off by default, and a page that names a language still gets it.
+
 ## [0.8.14] - 2026-12-22
 
 ### Fixed
@@ -240,6 +245,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.8.15]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.15
 [0.8.14]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.14
 [0.8.13]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.13
 [0.8.12]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.12

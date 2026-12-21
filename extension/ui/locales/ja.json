@@ -86,7 +86,7 @@
   "noPrefetch": "クリックする前にリンクを先読みしない",
   "noNotifications": "通知の許可リクエストをブロック",
   "cspReports": "セキュリティポリシー（CSP）のレポートをブロック",
-  "forceEnglish": "サイトに英語（米国）版を要求する",
+  "forceEnglish": "すべてのサイトに言語を英語 (US) と伝える",
   "noPings": "リンククリックの ping と Chrome の広告 API を無効にする",
   "googleTitle": "Google 検索",
   "googleHint": "検索結果ページを、どの言語でもすっきりさせます。オンにするまではオフです。",

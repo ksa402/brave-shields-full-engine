@@ -86,7 +86,7 @@
   "noPrefetch": "Links niet vooraf laden voordat je erop klikt",
   "noNotifications": "Verzoeken om meldingen te sturen blokkeren",
   "cspReports": "Rapporten over beveiligingsbeleid (CSP) blokkeren",
-  "forceEnglish": "Sites om hun Engelse (VS) versie vragen",
+  "forceEnglish": "Alle sites melden dat mijn taal Engels (US) is",
   "noPings": "Link-pings en de advertentie-API’s van Chrome uitschakelen",
   "googleTitle": "Google Zoeken",
   "googleHint": "Ruimt de resultatenpagina op in elke taal. Staat uit totdat je het aanzet.",

@@ -361,6 +361,19 @@ try {
     p = await open('https://news.example/font'); check('... and off by default', hit('font.woff2').length === 1); await p.close()
     await msg({ type: 'setGlobal', patch: { forceEnglish: true } })
     p = await open('https://news.example/'); check('optional: English version requested', hit('news.example')[0].headers['accept-language'] === 'en-US,en;q=0.9' && await p.run('navigator.languages.join()') === 'en-US,en')
+    // a page can't find the real language elsewhere, and still gets a language it names
+    const lang = await p.run(`(async () => {
+      const f = document.createElement('iframe'); document.body.append(f)
+      const x = await fetch('/lang-a').catch(() => {}); await fetch('/lang-b', { headers: { 'Accept-Language': 'ar' } }).catch(() => {}); await fetch(new Request('/lang-c', { method: 'POST', body: 'q' })).catch(() => {})
+      await new Promise((resolve) => { const x = new XMLHttpRequest(); x.onloadend = resolve; x.open('GET', '/lang-d'); x.send() })
+      const d = new Date(0); const o = { timeZone: 'UTC', month: 'long' }
+      class Mine extends Intl.NumberFormat {}
+      return [Intl.DateTimeFormat().resolvedOptions().locale, new Intl.NumberFormat([]).resolvedOptions().locale, d.toLocaleDateString(undefined, o), d.toLocaleDateString('fr', o), new Intl.Collator('de').resolvedOptions().locale,
+        new Intl.PluralRules() instanceof Intl.PluralRules, new Mine() instanceof Mine, 'b'.localeCompare('a'), f.contentWindow.navigator.languages.join()].join('|')
+    })()`)
+    check('... also by dates, numbers and frames', lang === 'en-US|en-US|January|janvier|de|true|true|1|en-US,en', lang)
+    const sent = ['a', 'b', 'c', 'd'].map((n) => hit('/lang-' + n)[0]?.headers['accept-language'])
+    check('... and by requests of scripts, unless the page chose', sent.join('|') === 'en-US,en;q=0.9|ar|en-US,en;q=0.9|en-US,en;q=0.9', sent)
     await p.close(); await reset()
   }
 

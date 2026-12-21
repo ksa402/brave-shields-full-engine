@@ -86,7 +86,7 @@
   "noPrefetch": "Ikke forhåndslast lenker før du klikker på dem",
   "noNotifications": "Blokker forespørsler om å vise varsler",
   "cspReports": "Blokker rapporter om sikkerhetsregler (CSP)",
-  "forceEnglish": "Be nettsteder om den engelske versjonen (USA)",
+  "forceEnglish": "Fortell alle nettsteder at språket mitt er engelsk (US)",
   "noPings": "Deaktiver lenkeping og annonse-API-ene i Chrome",
   "googleTitle": "Google Søk",
   "googleHint": "Rydder opp på resultatsiden på alle språk. Av til du slår det på.",

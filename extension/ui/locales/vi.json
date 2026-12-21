@@ -86,7 +86,7 @@
   "noPrefetch": "Không tải trước liên kết khi chưa nhấp",
   "noNotifications": "Chặn yêu cầu cấp quyền thông báo",
   "cspReports": "Chặn báo cáo chính sách bảo mật (CSP)",
-  "forceEnglish": "Yêu cầu trang web hiển thị bản tiếng Anh (Mỹ)",
+  "forceEnglish": "Cho mọi trang web biết ngôn ngữ của tôi là tiếng Anh (US)",
   "noPings": "Tắt ping khi nhấp liên kết và các API quảng cáo của Chrome",
   "googleTitle": "Google Tìm kiếm",
   "googleHint": "Làm gọn trang kết quả ở mọi ngôn ngữ. Tắt cho đến khi bạn bật.",

@@ -86,7 +86,7 @@
   "noPrefetch": "Ne töltse be előre a hivatkozásokat kattintás előtt",
   "noNotifications": "Értesítési engedélykérések tiltása",
   "cspReports": "Biztonsági házirend (CSP) jelentéseinek tiltása",
-  "forceEnglish": "Angol (USA) változat kérése a webhelyektől",
+  "forceEnglish": "Minden webhelynek angolt (US) adjon meg a nyelvemként",
   "noPings": "Hivatkozáspingek és a Chrome hirdetési API-jainak kikapcsolása",
   "googleTitle": "Google Kereső",
   "googleHint": "Minden nyelven letisztítja a találati oldalt. Ki van kapcsolva, amíg be nem kapcsolja.",

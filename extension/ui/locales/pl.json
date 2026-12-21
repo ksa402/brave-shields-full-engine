@@ -86,7 +86,7 @@
   "noPrefetch": "Nie wczytuj linków przed kliknięciem",
   "noNotifications": "Blokuj prośby o zgodę na powiadomienia",
   "cspReports": "Blokuj raporty zasad bezpieczeństwa (CSP)",
-  "forceEnglish": "Proś strony o wersję angielską (USA)",
+  "forceEnglish": "Podawaj wszystkim witrynom angielski (US) jako mój język",
   "noPings": "Wyłącz pingi linków i reklamowe API przeglądarki Chrome",
   "googleTitle": "Wyszukiwarka Google",
   "googleHint": "Porządkuje stronę wyników w każdym języku. Wyłączone, dopóki tego nie włączysz.",

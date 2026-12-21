@@ -86,7 +86,7 @@
   "noPrefetch": "Bağlantıları tıklanmadan önce yükleme",
   "noNotifications": "Bildirim izni isteklerini engelle",
   "cspReports": "Güvenlik ilkesi (CSP) raporlarını engelle",
-  "forceEnglish": "Sitelerden İngilizce (ABD) sürümlerini iste",
+  "forceEnglish": "Tüm sitelere dilimin İngilizce (US) olduğunu bildir",
   "noPings": "Bağlantı ping’lerini ve Chrome’un reklam API’lerini kapat",
   "googleTitle": "Google Arama",
   "googleHint": "Sonuç sayfasını her dilde sadeleştirir. Siz açana kadar kapalıdır.",

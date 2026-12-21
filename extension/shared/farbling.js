@@ -25,11 +25,72 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
   if (gpc && navigator.globalPrivacyControl !== true) {
     Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true, enumerable: true })
   }
-  if (forceEnglish) {
-    define(Navigator.prototype, 'language', () => 'en-US')
-    define(Navigator.prototype, 'languages', () => Object.freeze(['en-US', 'en']))
+  // Plus option: English (US) everywhere a page can read the language. Only the
+  // default changes: a page that names a language, for a date or a request, gets it.
+  function english (w) {
+    const NP = w.Navigator && w.Navigator.prototype
+    if (NP) {
+      define(NP, 'language', () => 'en-US')
+      define(NP, 'languages', () => Object.freeze(['en-US', 'en']))
+    }
+    const localized = (args, at) => {
+      const l = args[at]
+      if (l !== undefined && !(Array.isArray(l) && !l.length)) return args
+      const out = Array.from(args)
+      while (out.length < at) out.push(undefined)
+      out[at] = 'en-US'
+      return out
+    }
+    for (const name of ['Collator', 'DateTimeFormat', 'DurationFormat', 'ListFormat', 'NumberFormat', 'PluralRules', 'RelativeTimeFormat', 'Segmenter']) {
+      try {
+        const Real = w.Intl[name]
+        if (typeof Real !== 'function') continue
+        const Ours = new Proxy(Real, {
+          apply: (t, self, args) => Reflect.apply(t, self, localized(args, 0)),
+          construct: (t, args, target) => Reflect.construct(t, localized(args, 0), target === Ours ? t : target)
+        })
+        w.Intl[name] = Ours
+        Object.defineProperty(Real.prototype, 'constructor', { value: Ours, writable: true, enumerable: false, configurable: true })
+      } catch (_) {}
+    }
+    for (const [ctor, at, names] of [
+      ['Date', 0, ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']],
+      ['Number', 0, ['toLocaleString']], ['BigInt', 0, ['toLocaleString']],
+      ['String', 0, ['toLocaleUpperCase', 'toLocaleLowerCase']], ['String', 1, ['localeCompare']]
+    ]) for (const name of names) if (w[ctor]) wrap(w[ctor].prototype, name, (t, self, args) => Reflect.apply(t, self, localized(args, at)))
+
+    // Requests made by scripts: Chrome's rules leave those alone (shared/language.js)
+    const HEADER = 'Accept-Language'
+    const VALUE = 'en-US,en;q=0.9'
+    const XP = w.XMLHttpRequest && w.XMLHttpRequest.prototype
+    if (XP) {
+      const chosen = new WeakSet()
+      const set = XP.setRequestHeader
+      wrap(XP, 'open', (t, self, args) => { chosen.delete(self); return Reflect.apply(t, self, args) })
+      wrap(XP, 'setRequestHeader', (t, self, args) => {
+        if (String(args[0]).toLowerCase() === 'accept-language') chosen.add(self)
+        return Reflect.apply(t, self, args)
+      })
+      wrap(XP, 'send', (t, self, args) => {
+        if (!chosen.has(self)) try { Reflect.apply(set, self, [HEADER, VALUE]) } catch (_) {}
+        return Reflect.apply(t, self, args)
+      })
+    }
+    const { Headers, Request } = w
+    wrap(w, 'fetch', (t, self, args) => {
+      let out = args
+      try {
+        const [input, init] = args
+        const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined))
+        if (!headers.has(HEADER)) { headers.set(HEADER, VALUE); out = [input, { ...init, headers }] }
+      } catch (_) {}
+      return Reflect.apply(t, self, out)
+    })
   }
-  if (!farbling) return
+  if (!farbling) {
+    if (forceEnglish) english(win)
+    return
+  }
 
   const exceptions = new Set(farbling.exceptions || [])
   const on = (name) => !exceptions.has(name)
@@ -159,6 +220,7 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
 
   function install (w) {
     if (!w || installed(w)) return
+    if (forceEnglish) english(w)
 
     // ---------------- canvas ----------------
     if (on('canvas')) {

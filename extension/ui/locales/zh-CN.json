@@ -86,7 +86,7 @@
   "noPrefetch": "点击链接前不预加载",
   "noNotifications": "拦截通知权限请求",
   "cspReports": "拦截安全策略（CSP）报告",
-  "forceEnglish": "向网站请求英文（美国）版本",
+  "forceEnglish": "告诉所有网站我的语言是英语 (US)",
   "noPings": "停用链接点击 ping 和 Chrome 的广告 API",
   "googleTitle": "Google 搜索",
   "googleHint": "精简搜索结果页，适用于任何语言。默认关闭，需要你手动开启。",

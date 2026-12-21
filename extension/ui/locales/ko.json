@@ -86,7 +86,7 @@
   "noPrefetch": "클릭하기 전에 링크를 미리 불러오지 않기",
   "noNotifications": "알림 권한 요청 차단",
   "cspReports": "보안 정책(CSP) 보고서 차단",
-  "forceEnglish": "사이트에 영어(미국) 버전 요청",
+  "forceEnglish": "모든 사이트에 내 언어를 영어(US)로 알리기",
   "noPings": "링크 클릭 핑과 Chrome 광고 API 사용 안 함",
   "googleTitle": "Google 검색",
   "googleHint": "어떤 언어에서든 검색결과 페이지를 깔끔하게 정리합니다. 직접 켜기 전까지 꺼져 있습니다.",
