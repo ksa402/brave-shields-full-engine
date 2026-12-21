@@ -117,7 +117,7 @@ Content scripts run inside web pages, so the background only accepts five messag
    - in Standard mode, first-party matches from the default engine are dropped (exceptions are kept)
    - the additional engine always runs, seeded with the default engine's results
    - blocked requests with a `$redirect` resource are served that neutered resource (Brave's `mock_data_url`); others are cancelled
-3. **Headers**: GPC, referrer capping, reduced `Accept-Language`, `$csp`.
+3. **Headers**: GPC, referrer capping, reduced `Accept-Language` (never one a page set itself, `shared/language.js`), `$csp`.
 4. **Cookies** are left to the browser's own cookie rules (`background/controls.js`), so partitioned cookies keep working.
 
 ## Frame flow

@@ -3,6 +3,12 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.14] - 2026-12-22
+
+### Fixed
+- Sign-ins and other requests failed on sites that choose the language of their requests themselves, such as the verification code on mudad.com.sa. The extension replaced that language with the browser's. Like in Brave, it's now left alone, in every package and both editions.
+- The four sites whose language header Brave never changes, such as login.live.com, are left alone here too.
+
 ## [0.8.13] - 2026-12-22
 
 ### Changed
@@ -234,6 +240,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.8.14]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.14
 [0.8.13]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.13
 [0.8.12]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.12
 [0.8.11]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.11

@@ -273,6 +273,9 @@ await fw.go(1, 'https://c.com/'); await fw.close(1); assert.equal(fw.cleared.len
 ok('forget me: only chosen sites, only once closed, never halfway through signing in')
 
 // --- updates
+const { setByPage } = await imp('shared/language.js')
+assert.deepEqual([['xmlhttprequest', 'ar'], ['xmlhttprequest', 'ar-SA'], ['xmlhttprequest', 'ar-SA,ar;q=0.9,en;q=0.8'], ['xmlhttprequest', 'ar-SA,en;q=0.5'], ['image', 'ar']].map(([t, v]) => setByPage(t, v, ['ar-SA', 'en'])), [true, true, false, false, false])
+ok('a language the page chose for its own request is recognized')
 const U = await imp('shared/updater.js')
 const { PACKAGE } = await imp('shared/package.js')
 assert.equal(PACKAGE, 'plus-chromium-mv3')

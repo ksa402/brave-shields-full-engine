@@ -603,6 +603,13 @@ try {
   check('... and it stays hidden after a reload', await until(() => p.run(hidden), 5000) && await p.run('getComputedStyle(document.querySelector("#keep")).display !== "none"'))
   await p.close()
 
+  // ---- a language the page asks for itself (sign-in codes on mudad.com.sa)
+  p = await open('https://news.example/')
+  await p.run(`fetch('https://api.example/lang-fetch', { headers: { 'Accept-Language': 'ar' } }).catch(() => {}).then(() => new Promise((resolve) => { const x = new XMLHttpRequest(); x.onloadend = () => resolve(1); x.open('POST', 'https://api.example/lang-xhr'); x.setRequestHeader('Accept-Language', 'ar'); x.send('a') }))`)
+  const asked = ['/lang-fetch', '/lang-xhr'].map((u) => hit(u)[0]?.headers['accept-language'])
+  check('a language the page chooses for its own requests is kept', asked.join() === 'ar,ar', asked)
+  await p.close()
+
   // ---- backup
   if (plus) {
   const backup = await msg({ type: 'exportSettings' })

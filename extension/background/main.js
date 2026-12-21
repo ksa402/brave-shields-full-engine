@@ -29,6 +29,7 @@ import { safeActions } from '../shared/safe-css.js'
 import { safeCsp } from '../shared/safe-csp.js'
 import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG } from '../shared/challenge.js'
+import { LANGUAGE_HOSTS, setByPage } from '../shared/language.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -253,14 +254,13 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
     }
   }
 
-  if (challenges.keepsLanguage(d.url, top)) {
-    // the language stays as the browser sends it
+  const language = headers.find((h) => h.name.toLowerCase() === 'accept-language')
+  if (!language || challenges.keepsLanguage(d.url, top) || setByPage(d.type, language.value, navigator.languages)) {
+    // the language stays as the browser or the page sends it
   } else if (g.forceEnglish) {
-    for (const h of headers) if (h.name.toLowerCase() === 'accept-language') { h.value = 'en-US,en;q=0.9'; changed = true }
-  } else if (g.reduceLanguage && s.fingerprinting !== 'off' && !webcompatExceptions(top).includes('language')) {
-    for (const h of headers) {
-      if (h.name.toLowerCase() === 'accept-language') { h.value = primaryLanguage(); changed = true }
-    }
+    language.value = 'en-US,en;q=0.9'; changed = true
+  } else if (g.reduceLanguage && s.fingerprinting !== 'off' && !LANGUAGE_HOSTS.includes(hostOf(top)) && !webcompatExceptions(top).includes('language')) {
+    language.value = primaryLanguage(); changed = true
   }
   if (changed) return { requestHeaders: headers }
 }, { urls: ['<all_urls>'] }, ['blocking', 'requestHeaders', 'extraHeaders'])

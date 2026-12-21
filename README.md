@@ -230,6 +230,8 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 ## Limitations
 
 - **The `brave` edition is as close as an extension can get, not identical.** Not ported: CNAME uncloaking, font and Web Worker farbling, the localhost-access permission, Shred. Farbled numbers come from a different random generator than Brave's, so they behave the same but aren't the same values.
+- **Cross-site cookies are blocked.** Brave gives them a temporary jar instead, which an extension can't do in Chromium. If something embedded from another site needs them, set **Block cookies** to **Disabled** for the page in the panel.
+- **Language.** Sites only get your first language, not your whole list. In MV3 that leaves out requests made by a page's scripts, because Chrome's rules can't tell whether the page chose the language itself.
 - **Stand-ins.** Some lists answer a blocked request with a harmless file. For requests made by scripts (`fetch`, XHR), strict sites and Firefox can refuse it, and the page sees a failed request instead.
 - **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
