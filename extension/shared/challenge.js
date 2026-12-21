@@ -1,7 +1,7 @@
 // Cloudflare's "verify you are human" checks.
 //
 // They compare what the browser says about itself. Farbling from an extension
-// can't reach everything (workers, mouse coordinates), so inside the check a
+// can't reach everything (workers), so inside the check a
 // real browser contradicts itself and the check starts over, forever. The
 // check's own pages and frames therefore see the browser as it is: nothing is
 // changed or injected there, and the person still has to pass it. The site's

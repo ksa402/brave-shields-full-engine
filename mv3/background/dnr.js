@@ -53,7 +53,7 @@ export const isBlockingId = (id) => id < ALLOW_ID || id >= SETTINGS_ID + SETTING
 const isUnsafe = (r) => r.action.type === 'redirect' || r.action.type === 'modifyHeaders'
 
 // Rules derived from settings. Pure, so it can be unit-tested.
-export function settingsRules ({ settings: s, queryFilterRules = [], httpsExceptions = [], langExceptions = [], httpAllowed = [], ownId = null }) {
+export function settingsRules ({ settings: s, queryFilterRules = [], httpsExceptions = [], langExceptions = [], referrerExceptions = [], httpAllowed = [], ownId = null }) {
   const g = s.global
   const d = s.defaults
   const rules = []
@@ -81,12 +81,12 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
 
   // --- Standard vs Aggressive, per site ---
   // The first-party rulesets are on whenever any site is Aggressive; this rule
-  // switches them back off everywhere else.
-  const aggressive = pick((e) => up(e) && e.adblock === 'aggressive')
+  // switches them back off everywhere else. Brave always blocks YouTube's own ads too.
+  const aggressive = [...new Set(['youtube.com', ...pick((e) => up(e) && e.adblock === 'aggressive')])]
   if (d.adblock !== 'aggressive') {
-    if (aggressive.length) add(50, { type: 'allow' }, { domainType: 'firstParty', excludedInitiatorDomains: aggressive })
+    add(50, { type: 'allow' }, { domainType: 'firstParty', excludedInitiatorDomains: aggressive })
   } else {
-    const standard = pick((e) => up(e) && e.adblock === 'standard')
+    const standard = pick((e) => up(e) && e.adblock === 'standard').filter((h) => !/(^|\.)youtube\.com$/.test(h))
     if (standard.length) add(50, { type: 'allow' }, { domainType: 'firstParty', initiatorDomains: standard })
   }
 
@@ -108,6 +108,7 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
     // MORE need correcting. Stricter policies (no-referrer) are left alone.
     add(5000, { type: 'modifyHeaders', responseHeaders: [{ header: 'Referrer-Policy', operation: 'set', value: 'strict-origin-when-cross-origin' }] }, {
       resourceTypes: ['main_frame', 'sub_frame'],
+      ...some('excludedRequestDomains', referrerExceptions),
       responseHeaders: [{ header: 'referrer-policy', values: ['*unsafe-url*', '*no-referrer-when-downgrade*'] }]
     })
   }
@@ -138,7 +139,7 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
       const inc = domainsFromPatterns(q.include)
       if (inc && !inc.length) continue
       const exc = ['urldefense.com', ...(domainsFromPatterns(q.exclude) || [])]
-      const cond = { resourceTypes: ['main_frame'], requestMethods: ['get'], domainType: 'thirdParty', ...(inc ? { requestDomains: inc } : {}), excludedRequestDomains: exc }
+      const cond = { resourceTypes: ALL_TYPES.filter((t) => t !== 'websocket'), requestMethods: ['get'], domainType: 'thirdParty', ...(inc ? { requestDomains: inc } : {}), excludedRequestDomains: exc }
       for (const r of removeParamRules(q.params, cond, 5000)) add(r.priority, r.action, r.condition)
     }
   }
@@ -199,8 +200,8 @@ export class DnrManager {
   }
 
   setData ({ queryFilterRules, httpsExceptions, webcompatRaw }) {
-    const lang = webcompatRaw.filter((r) => (r.exceptions || []).includes('language')).flatMap((r) => domainsFromPatterns(r.include) || [])
-    this.data = { queryFilterRules, httpsExceptions: [...httpsExceptions], langExceptions: [...new Set([...lang, ...LANGUAGE_HOSTS])] }
+    const except = (name) => webcompatRaw.filter((r) => (r.exceptions || []).includes(name)).flatMap((r) => domainsFromPatterns(r.include) || [])
+    this.data = { queryFilterRules, httpsExceptions: [...httpsExceptions], langExceptions: [...new Set([...except('language'), ...LANGUAGE_HOSTS])], referrerExceptions: except('referrer') }
   }
 
   run (fn) {
@@ -219,14 +220,13 @@ export class DnrManager {
     const s = this.settings
     const effective = [s.defaults, ...Object.keys(s.sites).map((h) => s.forHost(h))]
     const blocking = effective.some((e) => e.shields && e.adblock !== 'off')
-    const aggressive = effective.some((e) => e.shields && e.adblock === 'aggressive')
     const want = new Set()
     if (blocking) {
       for (const entry of this.engine.catalog) {
         const rs = this.manifest.lists[entry.uuid]
         if (!rs || !this.engine.isEnabled(entry)) continue
         want.add(rs.std)
-        if (aggressive && rs.agg1p) want.add(rs.agg1p)
+        if (rs.agg1p) want.add(rs.agg1p) // for YouTube and Aggressive sites, see settingsRules()
       }
     }
     const have = new Set(await chrome.declarativeNetRequest.getEnabledRulesets())

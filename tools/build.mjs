@@ -604,7 +604,7 @@ function firefoxPackage (dir) {
   const m = JSON.parse(fs.readFileSync(file, 'utf8'))
   delete m.minimum_chrome_version
   delete m.author
-  m.permissions = m.permissions.filter((p) => p !== 'contentSettings')
+  m.permissions = m.permissions.filter((p) => p !== 'contentSettings').concat('dns')
   for (const c of m.content_scripts) c.js.unshift('shared/compat.js')
   m.browser_specific_settings = { gecko: { id: 'shields-plus@ksa402.github.io', strict_min_version: '128.0', data_collection_permissions: { required: ['none'], optional: ['browsingActivity', 'technicalAndInteraction'] }, update_url: UPDATE_URL('plus') } }
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')

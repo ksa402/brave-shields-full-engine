@@ -68,12 +68,13 @@ function handler (scheme) {
     if (u.pathname === '/unsafe') return send('text/html', page('<img src="https://other.example/ref.png">'), { 'referrer-policy': 'unsafe-url' })
     if (u.pathname === '/noref') return send('text/html', page('<img src="https://other.example/ref.png">'), { 'referrer-policy': 'no-referrer' })
     if (u.pathname === '/ads') return send('text/html', page(`<script src="https://www.googletagmanager.com/gtm.js?id=1"></script><script src="https://securepubads.g.doubleclick.net/x.js"></script><script src="https://cdn.example/lib.js"></script><script src="${FP_PATH}"></script>`))
+    if (u.pathname === '/parts') return send('text/html', page('<img src="https://cdn.example/p.png?fbclid=1&x=2"><img src="/own.png?fbclid=1&x=2">'))
     if (u.pathname === '/cookies') return send('text/html', page('<iframe src="https://embed.example/setcookie"></iframe>'))
     if (u.pathname === '/frame') return send('text/html', page('<iframe src="https://embed.example/inner"></iframe>'))
     if (u.pathname === '/font') return send('text/html', page('<p style="font-family:f">x', '<style>@font-face{font-family:f;src:url(/font.woff2)}</style>'))
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
     if (u.pathname === '/signin') return send('text/html', page(`<div style="height:300px">x</div><script>document.addEventListener("click",()=>window.open(decodeURIComponent(${JSON.stringify(encodeURIComponent(u.searchParams.get('to')))})))</script>`))
-    if (u.hostname === 'challenges.cloudflare.com') return send('text/html', page(`<script>const look = (w) => ({ farbled: (${FARBLED})(w), gpc: w.navigator.globalPrivacyControl === true, languages: w.navigator.languages.length, screen: w.screen.width === w.innerWidth })
+    if (u.hostname === 'challenges.cloudflare.com') return send('text/html', page(`<script>const look = (w) => ({ farbled: (${FARBLED})(w), gpc: w.navigator.globalPrivacyControl === true, languages: w.navigator.languages.length })
       addEventListener('load', () => { const f = document.body.appendChild(document.createElement('iframe')); setTimeout(() => parent.postMessage({ widget: look(window), blank: look(f.contentWindow) }, '*'), 600) })</script>`))
     if (u.pathname === '/verify' || u.pathname === '/widget') {
       const check = u.pathname === '/verify' && !u.searchParams.has('passed') && !u.searchParams.has('fake')
@@ -353,6 +354,47 @@ try {
   check('Shields down: nothing blocked, no GPC', await until(() => hit('doubleclick').length === 1 && hit('cdn.example').length === 1, 5000) && !hit('cdn.example')[0].headers['sec-gpc'], seen.map((r) => [r.url, r.headers['sec-gpc']]))
   await p.close(); await reset()
 
+  p = await open('https://www.youtube.com/ads')
+  check("YouTube's own ad scripts are always blocked, as in Brave", !hit('www.youtube.com' + FP_PATH).length && hit('cdn.example').length === 1, FP_PATH)
+  await p.close(); p = await open('https://news.example/parts')
+  check('tracking parameters: gone from requests to other sites, kept on its own', hit('cdn.example/p.png')[0]?.url.endsWith('?x=2') && hit('news.example/own.png')[0]?.url.includes('fbclid'), seen.map((r) => r.url))
+  await p.close(); await reset()
+
+  // ---- fingerprint values, as Brave gives them
+  const fingerprint = `(async () => {
+    const gl = (type) => { const c = document.createElement('canvas').getContext(type); if (!c) return null
+      const before = c.getExtension('WEBGL_debug_renderer_info') ? c.getParameter(0x9246) : 'none'
+      const fake = c.getSupportedExtensions().filter((x) => /^EXT_(texture|expanded|polygon|circle|triangle|blend|draw)_(sampler|compressor|blender)$/.test(x))
+      c.clearColor(1, 0.5, 0, 1); c.clear(c.COLOR_BUFFER_BIT); const px = new Uint8Array(4); c.readPixels(0, 0, 1, 1, c.RGBA, c.UNSIGNED_BYTE, px)
+      return { unmasked: before, fake: fake.length, object: fake[0] && Object.prototype.toString.call(c.getExtension(fake[0])), renderer: c.getParameter(c.RENDERER), px: [...px].join(), limit: type === 'webgl2' ? c.getParameter(0x8A2F) : 1 } }
+    const e = new MouseEvent('click', { clientX: 100, clientY: 50, screenX: 900, screenY: 900, view: window })
+    const plugins = [...navigator.plugins]
+    const battery = navigator.getBattery ? await navigator.getBattery() : null
+    return { cores: navigator.hardwareConcurrency, memory: navigator.deviceMemory, keyboard: String(navigator.keyboard), connection: 'connection' in navigator,
+      screen: [screen.width, screen.height], avail: [screen.availWidth, screen.availHeight, screen.availLeft, screen.availTop], outer: [outerWidth - innerWidth, outerHeight - innerHeight],
+      pointer: [e.screenX - 100, e.screenY - 50], made: new MouseEvent('click', { screenX: 900 }).screenX,
+      battery: battery && [battery.level, battery.charging], gl: gl('webgl'), gl2: gl('webgl2'),
+      plugins: plugins.length, named: navigator.plugins.namedItem(plugins[0]?.name) === plugins[0], real: plugins.some((x) => x.name === 'Chrome PDF Viewer'), array: navigator.plugins instanceof PluginArray, keys: Object.keys(navigator.plugins).length, pdf: plugins.filter((x) => x[0]?.type === 'application/pdf').length,
+      names: plugins.map((x) => x.name).join(), again: [...navigator.plugins].map((x) => x.name).join() }
+  })()`
+  p = await open('https://news.example/')
+  const f = await p.run(fingerprint)
+  const near = (v, a = 0, b = 8) => v.every((x) => x >= a && x <= b)
+  check('processor and memory: a value the computer could have', f.cores >= Math.min(4, os.cpus().length) && f.cores <= os.cpus().length && (ff || [4, 8, 16, 32].includes(f.memory)), [f.cores, f.memory])
+  check('screen: a common size, window and pointer agree with it', ['1280,800', '1366,768', '1440,900', '1680,1050', '1920,1080', '2560,1440', '3840,2160'].includes(f.screen.join()) && f.avail.join() === f.screen.join() + ',0,0' && near(f.outer) && near(f.pointer) && f.made === 900, f)
+  check('no network type, keyboard layout or battery level', !f.connection && ['null', 'undefined'].includes(f.keyboard) && (!f.battery || f.battery.join() === '1,true'), f)
+  const glOk = (g) => !g || (['Brave', 'none'].includes(g.unmasked) && g.fake === 1 && /^\[object Ext[A-Z][a-z]+[A-Z][a-z]+\]$/.test(g.object) && ['WebKit WebGL', 'Mozilla'].includes(g.renderer) && /^255,12[78],0,255$/.test(g.px) && g.limit > 1 - (g === f.gl))
+  check('graphics card hidden, and pixels read exactly', glOk(f.gl) && glOk(f.gl2), [f.gl, f.gl2])
+  check('plugins: one renamed, two made up, and still a normal list', !f.plugins || (f.plugins === 7 && !f.real && f.array && f.named && f.keys === 7 && f.pdf === 5 && f.names === f.again), f)
+  await p.close(); p = await open('https://blog.example/')
+  const other = await p.run(fingerprint)
+  check('... different for another site', !f.plugins || other.names !== f.names)
+  await p.close(); p = await open('https://web.whatsapp.com/')
+  check("sites on Brave's exception list get the real value", await p.run('navigator.hardwareConcurrency') === await p.run(`new Promise((r) => { new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.hardwareConcurrency)']))).onmessage = (e) => r(e.data) })`), [await p.run('navigator.hardwareConcurrency'), os.cpus().length])
+  await p.close(); await site('news.example', { fingerprinting: 'off' }); p = await open('https://news.example/')
+  check('fingerprint protection off: the real values', await p.run('navigator.hardwareConcurrency') === await p.run(`new Promise((r) => { new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.hardwareConcurrency)']))).onmessage = (e) => r(e.data) })`) && await p.run(`!(${FARBLED})(window)`))
+  await p.close(); await reset()
+
   // ---- optional switches
   if (plus) {
     await site('news.example', { scripts3p: true, frames3p: true, fonts: true })
@@ -408,7 +450,7 @@ try {
   // ---- Cloudflare checks: the real browser inside the check, protections everywhere else
   {
     const own = (q) => q.run(`({ farbled: (${FARBLED})(window), gpc: navigator.globalPrivacyControl === true, languages: navigator.languages.length })`)
-    const untouched = (v) => v && !v.farbled && !v.gpc && v.languages > 1 && !v.screen
+    const untouched = (v) => v && !v.farbled && !v.gpc && v.languages > 1
     const inside = (q) => until(() => q.run('window.inside'), 6000)
     p = await open('https://shop.example/widget')
     let seenInside = await inside(p); let outer = await own(p)
@@ -492,7 +534,7 @@ try {
   await msg({ type: 'setGlobal', patch: { customFilters: 'news.example##+js(set-constant, shieldsTest, true)\n||news.example^$removeparam=junk\n' } })
   p = await open('https://news.example/csp')
   check('scriptlet runs despite a strict CSP', await p.run('window.shieldsTest') === true, await p.run('String(window.shieldsTest)'))
-  check('farbling and GPC run despite a strict CSP', await p.run('navigator.globalPrivacyControl === true && screen.width === innerWidth'))
+  check('farbling and GPC run despite a strict CSP', await p.run(`navigator.globalPrivacyControl === true && (${FARBLED})(window)`))
   await p.close()
   // the protections race the page's parser: none may lose
   const many = await Promise.all(Array.from({ length: 12 }, () => open('https://news.example/csp')))

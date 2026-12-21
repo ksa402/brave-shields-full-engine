@@ -30,6 +30,7 @@ import { safeCsp } from '../shared/safe-csp.js'
 import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG } from '../shared/challenge.js'
 import { LANGUAGE_HOSTS, setByPage } from '../shared/language.js'
+import { Uncloaker } from './cname.js'
 
 // ---------------------------------------------------------------- state ---
 const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
@@ -185,16 +186,29 @@ function onMainFrame (d) {
   }
 }
 
+const uncloaker = new Uncloaker(chrome.dns)
 const OWN = new RegExp('^' + chrome.runtime.getURL('').slice(0, -1) + '/?$')
 function onBeforeRequest (d) {
   if (!/^(https?|wss?):/.test(d.url)) return
   if (d.tabId < 0 && OWN.test(d.initiator || '')) return // our own list downloads
   if (d.type === 'main_frame') return onMainFrame(d)
-  if (!engine.ready) return
 
   const top = topUrlFor(d)
   const s = settings.forHost(hostOf(top))
   if (!s.shields) return
+  const verdict = engine.ready ? checkRequest(d, top, s) : undefined
+  return verdict instanceof Promise ? verdict.then((v) => v || withoutTrackingParams(d)) : verdict || withoutTrackingParams(d)
+}
+
+function withoutTrackingParams (d) {
+  if (!settings.global.queryFilter || !queryFilter) return
+  const clean = queryFilter.maybeApply({ url: d.url, method: d.method, initiator: d.initiator, redirectSource: redirectSources.get(d.requestId) })
+  if (clean && clean !== d.url) return { redirectUrl: clean }
+}
+
+// What to do with a part of a page. Nothing: let it through. A promise in Firefox
+// only, when DNS has to be asked first.
+function checkRequest (d, top, s) {
   if (d.type === 'csp_report' && settings.global.cspReports) return { cancel: true }
   if ((d.type === 'font' && s.fonts) ||
       (((d.type === 'script' && s.scripts3p) || (d.type === 'sub_frame' && s.frames3p)) && top && !sameSite(d.url, top))) {
@@ -206,24 +220,31 @@ function onBeforeRequest (d) {
   const type = REQUEST_TYPES[d.type] || 'other'
   const source = d.initiator && d.initiator !== 'null' ? d.initiator + '/' : top
   if (!source) return
-  const r = JSON.parse(engine.shields.should_start_request(d.url, type, source, d.method, s.adblock === 'aggressive'))
-  if (r.important || (r.matched && !r.has_exception)) {
+  // Brave always blocks YouTube's own ads too
+  const aggressive = s.adblock === 'aggressive' || sameSite(source, 'https://youtube.com/')
+  const ask = (url) => JSON.parse(engine.shields.should_start_request(url, type, source, d.method, aggressive))
+  const block = (r) => {
     record(d.tabId, 'ads', d.url)
     // Like Brave, serve the neutered resource (mock_data_url) instead of failing
     if (r.redirect && d.type !== 'sub_frame' && d.type !== 'main_frame') return { redirectUrl: standIns.address(r.redirect, d.type) }
     return { cancel: true }
   }
+  const r = ask(d.url)
+  if (r.important || (r.matched && !r.has_exception)) return block(r)
   if (r.rewritten_url && r.rewritten_url !== d.url) return { redirectUrl: r.rewritten_url }
+  if (r.has_exception || !uncloaker.usable(d) || (s.adblock !== 'aggressive' && sameSite(d.url, source))) return
+  return uncloaker.realUrl(d.url).then((real) => {
+    const hidden = real && ask(real)
+    if (hidden && (hidden.important || (hidden.matched && !hidden.has_exception))) return block(hidden)
+  })
 }
 
 chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest, { urls: ['<all_urls>'] }, ['blocking'])
 
 chrome.webRequest.onBeforeRedirect.addListener((d) => {
-  if (d.type === 'main_frame') {
-    redirectSources.set(d.requestId, d.url)
-    setTimeout(() => redirectSources.delete(d.requestId), 30000)
-  }
-}, { urls: ['<all_urls>'], types: ['main_frame'] })
+  redirectSources.set(d.requestId, d.url)
+  setTimeout(() => redirectSources.delete(d.requestId), 30000)
+}, { urls: ['<all_urls>'] })
 
 // ---------------------------------------- request headers: GPC, referrer, cookies, language
 function primaryLanguage () {
@@ -245,7 +266,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
 
   if (g.gpc) { headers.push({ name: 'Sec-GPC', value: '1' }); changed = true }
 
-  if (g.referrers) {
+  if (g.referrers && !webcompatExceptions(top).includes('referrer')) {
     for (const h of headers) {
       if (h.name.toLowerCase() !== 'referer') continue
       if (!sameSite(d.url, h.value)) {
@@ -374,7 +395,7 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
     twitchAdblock: twitch,
     twitchOverlay,
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
-    farbling: s.fingerprinting === 'off'
+    farbling: s.fingerprinting === 'off' || exceptions.includes('all-fingerprinting')
       ? null
       : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') && !challenges.keepsLanguage(url, topUrl) },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)

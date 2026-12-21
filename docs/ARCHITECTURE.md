@@ -12,6 +12,7 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | `components/brave_shields/core/browser/ad_block_engine_wrapper.cc` | Default + additional engines, 1p exemption, result merging, `StripProceduralFilters`, `MergeResourcesInto` | `Shields` in `engine/src/lib.rs` |
 | `components/brave_shields/core/browser/ad_block_component_*`, `filter_list_catalog_entry.cc` | List catalog, which engine a list goes to, permission masks | `extension/background/engine.js` |
 | `browser/net/brave_ad_block_tp_network_delegate_helper.cc` | Blocks / redirects subresource requests | `onBeforeRequest` in `background/main.js` |
+| The same file: CNAME uncloaking | Checks a request again under the name DNS gives | `background/cname.js`, Firefox only. Waits a second at most, and never asks when a proxy is used |
 | `browser/net/brave_ad_block_csp_network_delegate_helper.cc` | Adds `$csp` policies to documents | `onHeadersReceived` in `background/main.js` |
 | `components/debounce/core/browser/debounce_rule.cc`, `debounce_service.cc` | Skips bounce-tracking URLs | `background/debounce.js` |
 | `components/query_filter/browser/utils.cc`, `common/internal/schema_utils.cc` | Strips tracking parameters | `background/queryfilter.js` |
@@ -88,7 +89,7 @@ Firefox updates signed packages by itself, from `firefox/updates-<edition>.json`
 
 ## Cloudflare checks
 
-`shared/challenge.js`. Farbling from an extension can't reach workers or mouse coordinates, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`.
+`shared/challenge.js`. Farbling from an extension can't reach workers, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`.
 
 ## Stand-ins (`$redirect`)
 
@@ -142,8 +143,11 @@ It reaches the frame two ways, and whichever arrives first wins:
 - **Token:** 128 bits = first 16 bytes of `HMAC-SHA256(session key, eTLD+1)`. A new session key is made on every browser start.
 - **Canvas:** `HMAC-SHA256(token, pixels)` seeds an LFSR that flips 512 low bits. Same algorithm as `PerturbPixelsInternal`, with a synchronous SHA-256 checked against Node's `crypto` in the tests.
 - **Audio:** `fudge = 0.999 + (token.high / 2^64) / 1000`. Applied to channel data and analyser outputs as in `BraveAudioFarblingHelper` (balanced mode).
-- **WebGL:** `UNMASKED_VENDOR/RENDERER_WEBGL` → `GenerateRandomString`; `readPixels` → pixel perturbation.
-- **Other:** `hardwareConcurrency` farbled into `[2, real]`, `navigator.languages` reduced, `enumerateDevices` shuffled, screen and window metrics clamped to the viewport.
+- **WebGL:** `UNMASKED_VENDOR/RENDERER_WEBGL` → "Brave", one made-up extension, WebGL 2 limits lowered by one or not. `readPixels` is left alone, as in Brave.
+- **Screen:** `outerWidth/Height` near the tab's size, `screenX/Y` near 0, `screen` the smallest common size the window fits on, and pointer events to match.
+- **Other:** `hardwareConcurrency` farbled into `[4, real]`, `deviceMemory` into `[4, real]`, `navigator.languages` reduced, `enumerateDevices` shuffled after the first, one plugin renamed and two added, one voice added, WebGPU names emptied, `navigator.keyboard` null, `navigator.connection` removed, battery always full.
+- **Not reachable from an extension:** fonts, workers, CSS `device-width`, the WebSocket and EventSource limits.
+- **Not copied:** Brave multiplies an `AudioBuffer`'s samples again on every `getChannelData()`. Here it happens once.
 - **Frames:** script-created same-origin iframes are farbled when first accessed through `contentWindow` / `contentDocument`.
 
 ## Data

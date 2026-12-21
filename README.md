@@ -82,7 +82,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | AdGuard and Peter Lowe lists | — | ⚪ |
 | A list of phishing sites | — | ⚪ |
 | **Privacy** | | |
-| Randomize your fingerprint: canvas, WebGL, audio, CPU count, language, screen | ✅ | ✅ |
+| Randomize or hide your fingerprint: canvas, WebGL, audio, processor, memory, screen, language, plugins, battery and more | ✅ | ✅ |
 | Block cross-site cookies | ✅ | ✅ |
 | Upgrade connections to HTTPS | ✅ | ✅ |
 | Strip tracking parameters from links (`fbclid`, `gclid`, …) and skip tracking redirects | ✅ | ✅ |
@@ -231,7 +231,7 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 
 ## Limitations
 
-- **The `brave` edition is as close as an extension can get, not identical.** Not ported: CNAME uncloaking, font and Web Worker farbling, the localhost-access permission, Shred. Farbled numbers come from a different random generator than Brave's, so they behave the same but aren't the same values.
+- **The `brave` edition is as close as an extension can get, not identical.** An extension can't reach fonts, Web Workers, the CSS `device-width` query or the browser's connection limits, so those keep their real values. In Chromium it can't ask DNS either, so trackers hiding behind another name (CNAME) are only found in Firefox. Also not ported: the localhost-access permission and Shred. Farbled numbers come from a different random generator than Brave's, so they behave the same but aren't the same values.
 - **Cross-site cookies are blocked.** Brave gives them a temporary jar instead, which an extension can't do in Chromium. If something embedded from another site needs them, set **Block cookies** to **Disabled** for the page in the panel.
 - **Language.** Sites only get your first language, not your whole list. In MV3 that leaves out requests made by a page's scripts, because Chrome's rules can't tell whether the page chose the language itself.
 - **Stand-ins.** Some lists answer a blocked request with a harmless file. For requests made by scripts (`fetch`, XHR), strict sites and Firefox can refuse it, and the page sees a failed request instead.

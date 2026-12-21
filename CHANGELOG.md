@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.0] - 2026-12-22
+
+Every protection was compared again with Brave's current source (`brave-core` @ `db4bd94`). Both editions, every package unless noted.
+
+### Added
+- Fingerprint protection for what Brave also covers: device memory, plugins, speech voices, WebGPU and USB device names, keyboard layout, WebGL extensions and limits, and where the pointer is on the screen. The network type is gone and every battery is full, as in Brave.
+- Firefox: trackers hiding behind another name (CNAME) are found, as in Brave. In Standard mode that's for requests to other sites, in Aggressive for all. Chromium doesn't let extensions ask DNS.
+- YouTube's own ad requests are always blocked, even in Standard mode.
+- Tracking parameters are also removed from what a page loads from other sites, not only from links.
+
+### Changed
+- Sites see a common screen size (such as 1920 × 1080) instead of the size of the window, the processor count starts at 4, and the graphics card is called "Brave", all as in Brave today.
+
+### Fixed
+- WebGL pixels were changed slightly when a page read them, which could break picking objects in maps and 3D sites. Brave leaves them alone.
+- Three of the exceptions Brave makes for sites that would break had no effect: the processor count on web.whatsapp.com, the referrer on fedex.com, and WebGL 2 on ospfranco.com.
+
 ## [0.8.16] - 2026-12-22
 
 ### Fixed
@@ -251,6 +268,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.9.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.0
 [0.8.16]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.16
 [0.8.15]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.15
 [0.8.14]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.14

@@ -207,6 +207,71 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
     return farbledIntCache.get(key) + spoof
   }
 
+  const shuffled = (list, random) => {
+    const a = Array.from(list)
+    for (let i = a.length - 1; i > 0; i--) { const j = Number(random() % BigInt(i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+    return a
+  }
+  // allowed_desktop_screen_sizes in chrome_client_impl.cc
+  const SCREENS = [[1280, 800], [1366, 768], [1440, 900], [1680, 1050], [1920, 1080], [2560, 1440], [3840, 2160]]
+  // The WebGL2 limits Brave lowers by one or not (webgl2_rendering_context_base.cc)
+  const WEBGL2_LIMITS = [0x8B4A, 0x8A2B, 0x9122, 0x8B4B, 0x8C8A, 0x8B49, 0x8A2D, 0x9125, 0x8A2F, 0x8A2E, 0x8A31, 0x8A33]
+
+  // A browser object with some of its values replaced
+  const standIn = (real, values) => new Proxy(real, {
+    get (t, key) {
+      if (Object.prototype.hasOwnProperty.call(values, key)) return values[key]
+      const v = Reflect.get(t, key, t)
+      return typeof v === 'function' && key !== 'constructor' ? v.bind(t) : v
+    }
+  })
+  // The same for the lists in navigator.plugins: entries by position and by name
+  function listOf (real, items, nameOf, values) {
+    const named = new Map()
+    for (const x of items) if (!named.has(nameOf(x))) named.set(nameOf(x), x)
+    const all = {
+      length: items.length,
+      item: (i) => items[i >>> 0] || null,
+      namedItem: (name) => named.get(String(name)) || null,
+      [Symbol.iterator]: () => items[Symbol.iterator](),
+      ...values
+    }
+    const entry = (key) => typeof key !== 'string' ? undefined : /^\d+$/.test(key) ? items[key] : named.get(key)
+    return new Proxy(real, {
+      get: (t, key) => {
+        if (Object.prototype.hasOwnProperty.call(all, key)) return all[key]
+        const x = entry(key)
+        if (x) return x
+        if (Reflect.getOwnPropertyDescriptor(t, key)) return undefined // an entry that isn't in our list
+        const v = Reflect.get(t, key, t)
+        return typeof v === 'function' && key !== 'constructor' ? v.bind(t) : v
+      },
+      has: (t, key) => !!entry(key) || (!Reflect.getOwnPropertyDescriptor(t, key) && Reflect.has(t, key)),
+      ownKeys: () => [...new Set([...items.keys()].map(String).concat([...named.keys()].filter(Boolean)))],
+      getOwnPropertyDescriptor: (t, key) => { const x = entry(key); return x && { value: x, writable: false, enumerable: /^\d+$/.test(key), configurable: true } }
+    })
+  }
+  // FarblePlugins (dom_plugin_array.cc)
+  function farblePlugins (real) {
+    const random = prng(11)
+    const pick = (list) => list[Number(random() % BigInt(list.length))]
+    const nameOf = (x) => x.name
+    const plugin = (model, name, filename, description, types, about, suffix) => {
+      const p = listOf(model, types.map((type) => standIn(model[0], { type, description: about, suffixes: suffix, get enabledPlugin () { return p } })), (x) => x.type, { name, filename, description })
+      return p
+    }
+    const list = Array.from(real, (p) => {
+      if (!p[0] || (p.name !== 'Chrome PDF Plugin' && p.name !== 'Chrome PDF Viewer')) return p
+      const name = pick(['Chrome ', 'Chromium ', 'Brave ', 'Web ', 'Browser ', 'OpenSource ', 'Online ', 'JavaScript ', '']) +
+        pick(['PDF ', 'Portable Document Format ', 'portable-document-format ', 'document ', 'doc ', 'PDF and PS ', 'com.adobe.pdf ']) +
+        pick(['Viewer', 'Renderer', 'Display', 'Plugin', 'plug-in', 'plug in', 'extension', ''])
+      return plugin(p, name, randomString(p.filename, 32), p.description, ['application/pdf', 'text/pdf'], p.description, 'pdf')
+    })
+    const model = Array.from(real).find((p) => p[0])
+    if (model) for (const [n, a, b, c] of [[1, 8, 16, 32], [2, 7, 15, 31]]) list.push(plugin(model, randomString(`PLUGIN_${n}_NAME`, a), randomString(`PLUGIN_${n}_FILENAME`, b), randomString(`PLUGIN_${n}_DESCRIPTION`, c), ['', ''], randomString(`MIME_${n}_DESCRIPTION`, 32), randomString(`PLUGIN_${n}_EXTENSION`, 3)))
+    return listOf(real, shuffled(list, random), nameOf, {})
+  }
+
   // Has this window been farbled, maybe by another copy of this function? Nothing
   // a page could look for is left behind: our contentWindow getter answers to a
   // word only we know. Not the token itself, in case a page replaced the getter.
@@ -267,24 +332,33 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
     }
 
     // ---------------- WebGL ----------------
-    if (on('webgl') || on('webgl2')) {
-      for (const ctor of ['WebGLRenderingContext', 'WebGL2RenderingContext']) {
-        const P = w[ctor] && w[ctor].prototype
-        if (!P) continue
-        if (on('canvas')) {
-          wrap(P, 'readPixels', (t, self, args) => {
-            const r = Reflect.apply(t, self, args)
-            const px = args[6]
-            if (px && ArrayBuffer.isView(px)) perturbPixels(px)
-            return r
-          })
-        }
-        wrap(P, 'getParameter', (t, self, args) => {
-          if (args[0] === 0x9245) return randomString('UNMASKED_VENDOR_WEBGL', 8)
-          if (args[0] === 0x9246) return randomString('UNMASKED_RENDERER_WEBGL', 8)
-          return Reflect.apply(t, self, args)
-        })
-      }
+    // readPixels is left alone, as in Brave: sites use it to find what was clicked
+    for (const [ctor, name] of [['WebGLRenderingContext', 'webgl'], ['WebGL2RenderingContext', 'webgl2']]) {
+      const P = w[ctor] && w[ctor].prototype
+      if (!P || !on(name)) continue
+      wrap(P, 'getParameter', (t, self, args) => {
+        const real = Reflect.apply(t, self, args)
+        const p = args[0]
+        // null until the page has asked for WEBGL_debug_renderer_info
+        if (p === 0x9245 || p === 0x9246) return typeof real === 'string' ? 'Brave' : real
+        // Firefox names the graphics card here too; Chromium always says "WebKit WebGL"
+        if (p === 0x1F01) return typeof real === 'string' && !/^(WebKit WebGL|Mozilla)$/.test(real) ? 'Mozilla' : real
+        const at = name === 'webgl2' ? WEBGL2_LIMITS.indexOf(p) : -1
+        return at >= 0 && real > 0 ? real - Number(prng(100 + at)() % 2n) : real
+      })
+      const [part, kind] = [Math.floor(Number(tokenLow % 21n) / 3), Number(tokenLow % 21n) % 3]
+      const words = [['texture', 'expanded', 'polygon', 'circle', 'triangle', 'blend', 'draw'][part], ['sampler', 'compressor', 'blender'][kind]]
+      const fake = 'EXT_' + words.join('_')
+      const label = 'Ext' + words.map((x) => x[0].toUpperCase() + x.slice(1)).join('')
+      wrap(P, 'getSupportedExtensions', (t, self, args) => {
+        const list = Reflect.apply(t, self, args)
+        if (list) list.push(fake)
+        return list
+      })
+      wrap(P, 'getExtension', (t, self, args) => {
+        if (String(args[0]).toLowerCase() !== fake.toLowerCase()) return Reflect.apply(t, self, args)
+        return w.Object.create(w.Object.create(w.Object.prototype, { [Symbol.toStringTag]: { value: label } }))
+      })
     }
 
     // ---------------- Web Audio (BraveAudioFarblingHelper, balanced) ----------------
@@ -343,53 +417,123 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
       }
     }
 
-    // ---------------- hardware concurrency: random value in [2, real] ----------------
-    if (on('hardware')) {
-      const NP = w.Navigator && w.Navigator.prototype
-      if (NP) {
-        define(NP, 'hardwareConcurrency', (real) => (real > 2 ? farbleInteger(1, 2, 0, real - 2) : real))
+    // ---------------- processor, memory, network, keyboard, battery ----------------
+    const NP = w.Navigator && w.Navigator.prototype
+    if (NP) {
+      if (on('hardware-concurrency')) define(NP, 'hardwareConcurrency', (real) => (real < 4 ? real : farbleInteger(1, 4, 0, real - 4)))
+      if (on('device-memory')) {
+        define(NP, 'deviceMemory', (real) => {
+          const sizes = [2, 4, 8, 16, 32]
+          const top = sizes.includes(real) ? sizes.indexOf(real) : sizes.length - 1
+          return top <= 1 ? 4 : sizes[farbleInteger(7, 1, 0, top - 1)]
+        })
       }
+      if (on('keyboard')) define(NP, 'keyboard', () => null)
+      try { delete NP.connection } catch (_) {} // Brave doesn't have it at all
+    }
+    // Every battery is full and charging
+    const BM = w.BatteryManager && w.BatteryManager.prototype
+    if (BM && NP) {
+      for (const [prop, value] of [['charging', true], ['chargingTime', 0], ['dischargingTime', Infinity], ['level', 1]]) define(BM, prop, () => value)
+      const quiet = new WeakSet()
+      wrap(NP, 'getBattery', (t, self, args) => Reflect.apply(t, self, args).then((b) => {
+        if (!quiet.has(b)) {
+          quiet.add(b)
+          for (const e of ['chargingchange', 'chargingtimechange', 'dischargingtimechange', 'levelchange']) b.addEventListener(e, (ev) => ev.stopImmediatePropagation())
+        }
+        return b
+      }))
+    }
+
+    // ---------------- WebGPU and USB names ----------------
+    if (on('webgpu') && w.GPUAdapterInfo) for (const prop of ['vendor', 'architecture', 'device']) define(w.GPUAdapterInfo.prototype, prop, () => '')
+    if (on('usb-device-serial-number') && w.USBDevice) define(w.USBDevice.prototype, 'serialNumber', (real) => (real ? randomString(real + 'WEBUSB_SERIAL_NUMBER', 16) : real))
+
+    // ---------------- voices: the real ones and one that doesn't exist ----------------
+    const SS = w.SpeechSynthesis && w.SpeechSynthesis.prototype
+    if (SS && on('speech-synthesis')) {
+      const names = ['Hubert', 'Vernon', 'Rudolph', 'Clayton', 'Irving', 'Wilson', 'Alva', 'Harley', 'Beauregard', 'Cleveland', 'Cecil', 'Reuben', 'Sylvester', 'Jasper']
+      const behind = new WeakMap() // the made-up voice -> the voice that speaks
+      const copies = new WeakMap()
+      wrap(SS, 'getVoices', (t, self, args) => {
+        const list = Reflect.apply(t, self, args)
+        const real = list.find((v) => v.default)
+        if (!real) return list
+        if (!copies.has(real)) {
+          const copy = standIn(real, { name: names[farbleInteger(8, 0, 0, names.length - 1)], default: false })
+          copies.set(real, copy); behind.set(copy, real)
+        }
+        list.push(copies.get(real))
+        return list
+      })
+      try {
+        const UP = w.SpeechSynthesisUtterance.prototype
+        const voice = Object.getOwnPropertyDescriptor(UP, 'voice')
+        Object.defineProperty(UP, 'voice', { ...voice, set: new Proxy(voice.set, { apply: (t, self, args) => Reflect.apply(t, self, [behind.get(args[0]) || args[0]]) }) })
+      } catch (_) {}
+    }
+
+    // ---------------- plugins: a renamed one and two that don't exist ----------------
+    if (NP && on('plugins')) {
+      let ours = null
+      define(NP, 'plugins', (real) => {
+        if (!real || !real.length) return real // no PDF viewer
+        return (ours ||= farblePlugins(real))
+      })
     }
 
     // ---------------- language (kBraveReduceLanguage) ----------------
-    if (farbling.reduceLanguage) {
-      const NP = w.Navigator && w.Navigator.prototype
-      if (NP) define(NP, 'languages', function () { return Object.freeze([this.language]) })
-    }
+    if (farbling.reduceLanguage && NP) define(NP, 'languages', function () { return Object.freeze([this.language]) })
 
-    // ---------------- media devices: shuffled order ----------------
+    // ---------------- media devices: all but the first shuffled ----------------
     if (on('media-devices')) {
       const MD = w.MediaDevices && w.MediaDevices.prototype
-      if (MD) {
-        wrap(MD, 'enumerateDevices', (t, self, args) => Reflect.apply(t, self, args).then((list) => {
-          const a = Array.from(list)
-          const r = prng(2)
-          for (let i = a.length - 1; i > 0; i--) { const j = Number(r() % BigInt(i + 1)); [a[i], a[j]] = [a[j], a[i]] }
-          return a
-        }))
-      }
+      if (MD) wrap(MD, 'enumerateDevices', (t, self, args) => Reflect.apply(t, self, args).then((list) => (list.length > 2 ? [list[0], ...shuffled(list.slice(1), prng(2))] : list)))
     }
 
     // ---------------- screen (BlockScreenFingerprinting) ----------------
     if (on('screen')) {
+      const WP = Object.getPrototypeOf(w)
+      const owner = (prop) => (Object.getOwnPropertyDescriptor(w, prop) ? w : WP)
+      // Read now: the getters are about to be replaced
+      const realGet = Object.fromEntries(['outerWidth', 'outerHeight', 'screenX', 'screenY'].map((p) => [p, Object.getOwnPropertyDescriptor(owner(p), p)?.get]))
+      const realOf = (prop) => { try { return Reflect.apply(realGet[prop], w, []) } catch (_) { return 0 } }
+      // The size of the tab, which another site's frame can't read
+      const outer = (inner, prop, key) => {
+        let size
+        try { size = w.top[inner] } catch (_) {}
+        return (size === undefined ? realOf(prop) : size) + farbleInteger(key, 0, 0, 8)
+      }
+      const outerWidth = () => outer('innerWidth', 'outerWidth', 5)
+      const outerHeight = () => outer('innerHeight', 'outerHeight', 6)
+      for (const o of [WP, w]) {
+        define(o, 'outerWidth', outerWidth)
+        define(o, 'outerHeight', outerHeight)
+        for (const [prop, key] of [['screenX', 3], ['screenY', 4], ['screenLeft', 3], ['screenTop', 4]]) define(o, prop, () => farbleInteger(key, 0, 0, 8))
+      }
+      // The smallest common screen the window fits on
+      const size = () => SCREENS.find(([a, b]) => a >= outerWidth() && b >= outerHeight()) || SCREENS[SCREENS.length - 1]
       const SP = w.Screen && w.Screen.prototype
       if (SP) {
-        define(SP, 'width', () => w.innerWidth)
-        define(SP, 'availWidth', () => w.innerWidth)
-        define(SP, 'height', () => w.innerHeight)
-        define(SP, 'availHeight', () => w.innerHeight)
-        define(SP, 'availLeft', () => 0)
-        define(SP, 'availTop', () => 0)
+        for (const prop of ['width', 'availWidth']) define(SP, prop, () => size()[0])
+        for (const prop of ['height', 'availHeight']) define(SP, prop, () => size()[1])
+        for (const prop of ['availLeft', 'availTop']) define(SP, prop, () => 0)
+        define(SP, 'isExtended', () => false)
       }
-      const WP = Object.getPrototypeOf(w)
-      for (const [prop, key] of [['screenX', 3], ['screenY', 4], ['screenLeft', 3], ['screenTop', 4]]) {
-        define(WP, prop, () => farbleInteger(key, 0, 0, 8))
-        define(w, prop, () => farbleInteger(key, 0, 0, 8))
+      // Where the pointer is on the screen has to agree with where the window claims to be
+      const ME = w.MouseEvent && w.MouseEvent.prototype
+      if (ME) {
+        define(ME, 'screenX', function (x) { return this.view ? this.clientX + farbleInteger(9, 0, 0, 8) : x })
+        define(ME, 'screenY', function (y) { return this.view ? this.clientY + farbleInteger(10, 0, 0, 8) : y })
       }
-      define(WP, 'outerWidth', () => w.innerWidth + farbleInteger(5, 0, 0, 8))
-      define(WP, 'outerHeight', () => w.innerHeight + farbleInteger(6, 0, 0, 8))
-      define(w, 'outerWidth', () => w.innerWidth + farbleInteger(5, 0, 0, 8))
-      define(w, 'outerHeight', () => w.innerHeight + farbleInteger(6, 0, 0, 8))
+      const TP = w.Touch && w.Touch.prototype
+      if (TP) {
+        define(TP, 'screenX', function () { return this.clientX + farbleInteger(9, 0, 0, 8) })
+        define(TP, 'screenY', function () { return this.clientY + farbleInteger(10, 0, 0, 8) })
+      }
+      // Pages work out a popup's new place from the numbers above
+      wrap(w, 'resizeTo', (t, self, args) => Reflect.apply(t, self, args.length < 2 ? args : [+args[0] + realOf('outerWidth') - outerWidth(), +args[1] + realOf('outerHeight') - outerHeight()]))
+      wrap(w, 'moveTo', (t, self, args) => Reflect.apply(t, self, args.length < 2 ? args : [+args[0] + realOf('screenX') - farbleInteger(3, 0, 0, 8), +args[1] + realOf('screenY') - farbleInteger(4, 0, 0, 8)]))
     }
 
     // Same-origin frames created by script can be reached before any content

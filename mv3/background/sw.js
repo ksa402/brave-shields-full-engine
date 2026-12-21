@@ -367,7 +367,7 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
     twitchAdblock: twitch,
     twitchOverlay,
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
-    farbling: s.fingerprinting === 'off'
+    farbling: s.fingerprinting === 'off' || exceptions.includes('all-fingerprinting')
       ? null
       : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') && !challenges.keepsLanguage(url, topUrl) },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)

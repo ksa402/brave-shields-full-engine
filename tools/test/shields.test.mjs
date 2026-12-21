@@ -62,13 +62,14 @@ ok('Brave’s updated scriptlets are laid over the packaged ones')
 const make = async (data) => { await settings.importData({ app: 'brave-shields-full-engine', format: 1, ...data }); return settingsRules({ settings }) }
 const by = (rules, prio, type) => rules.filter((x) => x.priority === prio && (!type || x.action.type === type))
 let rules = await make({})
-assert.equal(by(rules, 50).length, 0)
+assert.deepEqual(by(rules, 50)[0].condition, { domainType: 'firstParty', excludedInitiatorDomains: ['youtube.com'] })
+ok('YouTube always gets the first-party rules, as in Brave')
 const local = new RegExp(LOCAL_HTTP)
 for (const u of ['http://192.168.1.1/', 'http://nas/', 'http://printer.local:8080/x', 'http://[fe80::1]/']) assert.ok(local.test(u), u)
 for (const u of ['http://example.com/', 'http://localhost.evil.com/', 'http://a.com/192.168.1.1/']) assert.ok(!local.test(u), u)
 ok('local addresses are never upgraded to HTTPS')
 rules = await make({ sites: { 'news.com': { adblock: 'aggressive' } } })
-assert.deepEqual(by(rules, 50)[0].condition, { domainType: 'firstParty', excludedInitiatorDomains: ['news.com'] })
+assert.deepEqual(by(rules, 50)[0].condition, { domainType: 'firstParty', excludedInitiatorDomains: ['youtube.com', 'news.com'] })
 rules = await make({ defaults: { adblock: 'off' }, sites: { 'news.com': { adblock: 'standard' } } })
 assert.deepEqual(by(rules, 1000)[0].condition.excludedInitiatorDomains, ['news.com'])
 ok('per-site Aggressive / Standard work whatever the default is')
@@ -100,6 +101,26 @@ assert.deepEqual(await tw({ defaults: { shields: false }, sites: { 'www.twitch.t
 rules = await make({ defaults: { scripts3p: true } })
 assert.ok(rules.every((x) => isBlockingId(x.id) === (x.action.type === 'block')) && rules.some((x) => x.action.type === 'block'))
 ok('Twitch script per host; the counter knows which settings rules block')
+
+// --- trackers behind another name (Firefox)
+const { Uncloaker } = await import('../../extension/background/cname.js')
+let lookups = 0
+let clock = 0
+const aliases = { 'data.shop.com': 'shop.tracker.net.', 'www.shop.com': 'www.shop.com', 'n.shop.com': '127.0.0.1' }
+const un = new Uncloaker({ resolve: async (host, flags) => { lookups++; assert.deepEqual(flags, ['canonical_name']); if (!aliases[host]) throw new Error('NS_ERROR_UNKNOWN_HOST'); return { canonicalName: aliases[host] } } }, () => clock)
+assert.equal(await un.realUrl('https://data.shop.com/a.js?b=1'), 'https://shop.tracker.net/a.js?b=1')
+await un.realUrl('https://data.shop.com/other'); assert.equal(lookups, 1)
+clock = 11 * 60000; await un.realUrl('https://data.shop.com/other'); assert.equal(lookups, 2)
+for (const u of ['https://www.shop.com/', 'https://gone.shop.com/', 'https://n.shop.com/', 'https://10.0.0.1/', 'http://nas/', 'http://[::1]/']) assert.equal(await un.realUrl(u), null, u)
+assert.equal(lookups, 5)
+assert.deepEqual([un.usable({}), un.usable({ proxyInfo: { type: 'direct' } }), un.usable({ proxyInfo: { type: 'socks' } }), new Uncloaker(undefined).usable({})], [true, true, false, false])
+const slow = new Uncloaker({ resolve: () => new Promise((resolve) => setTimeout(resolve, 1300, { canonicalName: 'late.net' })) })
+const began = Date.now()
+assert.deepEqual(await Promise.all([slow.realUrl('https://a.shop.com/'), slow.realUrl('https://a.shop.com/')]), [null, null])
+assert.ok(Date.now() - began < 1250)
+await new Promise((resolve) => setTimeout(resolve, 500)); assert.equal(await slow.realUrl('https://a.shop.com/'), 'https://late.net/')
+ok('a slow DNS server holds a page up for a second at most')
+ok('trackers hidden behind another name: asked once, and never past a proxy')
 
 // --- CSP nonce
 const csp = (v) => addNonce([{ name: 'Content-Security-Policy', value: v }], 'N')?.[0].value ?? null
