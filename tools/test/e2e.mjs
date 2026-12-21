@@ -621,9 +621,10 @@ try {
     check('lists update every 24 hours by default', await until(() => o.run('document.getElementById("listUpdateHours").value === "24"')))
     await o.run('(() => { const s = document.getElementById("listUpdateHours"); s.value = "6"; s.dispatchEvent(new Event("change")) })()')
     check('... and another interval is kept', await until(async () => (await msg({ type: 'getOptions' })).global.listUpdateHours === 6))
-    check('settings page offers the update', await until(() => o.run('!document.getElementById("installUpdate").hidden')))
+    check('settings page offers the update', await until(() => o.run('!document.getElementById("downloadUpdate").hidden && !document.getElementById("setupUpdate").hidden && document.getElementById("installUpdate").hidden')))
+    check('... as a direct download from GitHub', await o.run('document.getElementById("downloadUpdate").href') === found.release.url, found)
     // a folder that isn't the extension's own must be refused and left alone
-    await o.run(`navigator.storage.getDirectory().then(async (d) => { const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: chrome.runtime.getManifest().name })); await w.close(); window.showDirectoryPicker = async () => d; document.getElementById('installUpdate').click() })`)
+    await o.run(`navigator.storage.getDirectory().then(async (d) => { const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: chrome.runtime.getManifest().name })); await w.close(); window.showDirectoryPicker = async () => d; document.getElementById('setupUpdate').click() })`)
     const names = 'navigator.storage.getDirectory().then(async (d) => { const n = []; for await (const k of d.keys()) n.push(k); return n.join() })'
     check('wrong folder refused, nothing left in it', await until(() => o.run('/folder/.test(document.getElementById("appUpdateResult").textContent)')) && await o.run(names) === 'manifest.json', await o.run('document.getElementById("appUpdateResult").textContent'))
     await o.close()
@@ -631,6 +632,7 @@ try {
     const tid = await ui.run('chrome.tabs.query({}).then((t) => t.find((x) => x.url.includes("secret=1")).id)')
     const pop = await open(`chrome-extension://${id}/popup/popup.html?tab=${tid}`)
     check('panel shows the update', await until(() => pop.run('!document.getElementById("updateBanner").hidden')))
+    check('... and leads to GitHub', await pop.run('document.getElementById("updateBanner").href') === found.release.page, found)
     await pop.run('document.getElementById("report").click(); document.getElementById("reportKind").value = "ad"; document.getElementById("reportForm").requestSubmit(); 1')
     check('report is sent from the panel', await until(() => pop.run('/Sent/.test(document.getElementById("reportResult").textContent)')), await pop.run('document.getElementById("reportResult").textContent'))
     const report = JSON.parse(reports[0] || '{}')

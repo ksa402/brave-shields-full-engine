@@ -13,12 +13,14 @@ function render () {
     : `v${state.version}` + (state.checkedAt ? ` · ${t('updateLatest')}` : '')
   $('updateChecked').textContent = state.checkedAt ? `${t('updateChecked')}: ${new Date(state.checkedAt).toLocaleString(lang)}` : ''
   const self = canSelfUpdate()
-  $('installUpdate').hidden = !release || !self
-  $('downloadUpdate').hidden = !release || self
+  // One click once the folder is known. Before that, the download, and setting it up is optional.
+  $('installUpdate').hidden = !release || !self || !folder
+  $('downloadUpdate').hidden = !release || (self && !!folder)
+  $('setupUpdate').hidden = !release || !self || !!folder
   $('updateNotes').hidden = !release
   if (release) { $('updateNotes').href = release.page; $('downloadUpdate').href = release.url }
   $('updateHelp').hidden = !release
-  $('updateHelp').textContent = !self ? t('updateManual') : folder ? '' : t('updatePick')
+  $('updateHelp').textContent = !self ? t('updateManual') : folder ? '' : `${t('setupUpdate')}: ${t('updatePick')}`
 }
 
 const say = (text) => { $('appUpdateResult').textContent = text }
@@ -31,7 +33,7 @@ async function chooseFolder () {
 }
 
 async function update () {
-  $('installUpdate').disabled = true
+  $('installUpdate').disabled = $('setupUpdate').disabled = true
   try {
     // Permission first: it needs the click, which a download would outlive
     let dir = folder
@@ -40,7 +42,7 @@ async function update () {
       if (!ok) { say(t('updateDenied')); return }
       // moved or deleted since last time
       if (!await isOwnFolder(dir)) { await forgetFolder(); folder = undefined; render(); say(t('updateWrongFolder')); return }
-    } else dir = folder = await chooseFolder()
+    } else { dir = folder = await chooseFolder(); render() }
     say(t('updateDownloading'))
     const files = await download(state.release)
     await install(dir, files, (n, all) => say(`${t('updateInstalling')} ${n}/${all}`))
@@ -49,7 +51,7 @@ async function update () {
     chrome.runtime.reload()
   } catch (e) {
     say(e.name === 'AbortError' ? '' : `${t('updateFailed')}: ${e.message}`)
-  } finally { $('installUpdate').disabled = false }
+  } finally { $('installUpdate').disabled = $('setupUpdate').disabled = false }
 }
 
 $('checkUpdate').addEventListener('click', async () => {
@@ -59,6 +61,7 @@ $('checkUpdate').addEventListener('click', async () => {
   render()
 })
 $('installUpdate').addEventListener('click', update)
+$('setupUpdate').addEventListener('click', update)
 $('allReleases').href = RELEASES
 
 ;(async () => {

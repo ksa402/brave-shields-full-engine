@@ -55,9 +55,11 @@ The package is signed by Mozilla, so it stays installed. It isn't listed on the 
 
 ## Updates
 
-The extension looks for a new version on GitHub once a day and shows it in its panel. You can turn that off in the settings.
+The extension looks for a new version on GitHub once a day and shows it in its panel. Click it to go to the download on GitHub. You can turn the check off in the settings.
 
-- **Chromium browsers:** press **Update now** in the settings. The first time, you choose the folder the extension is loaded from. After that it's one click, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced, and your settings are kept.
+- **Chromium browsers**, either way:
+  - **By hand:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same.
+  - **With one click:** press **Set up one-click updates** in the settings, shown when there's a new version, and choose the folder the extension is loaded from. You do that once. From then on, **Update now** does everything, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced.
 - **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
@@ -100,7 +102,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Custom filters, filter lists by URL, and all of Brave's 60+ lists | ✅ | ✅ |
 | Lists and rules updated every 24 hours, or every 1, 6 or 12 | ✅ | ✅ |
 | Report a site that breaks or shows ads, right from the panel and without an account | ✅ | ✅ |
-| Get told about new versions, and update with one click (Chromium) | ✅ | ✅ |
+| Get told about new versions, with a link to the download or an optional one-click update (Chromium) | ✅ | ✅ |
 | Remove an element until the next reload | — | ✅ |
 | Ask sites for their English version | — | ⚪ |
 | Back up, restore and reset settings | — | ✅ |

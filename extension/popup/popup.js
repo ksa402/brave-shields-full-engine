@@ -137,7 +137,9 @@ send({ type: 'getUpdate' }).then((u) => {
   if (!u?.release) return
   $('updateBanner').hidden = false
   $('updateBanner').textContent = `${t('updateAvailable')}: v${u.release.version}`
-  $('updateBanner').addEventListener('click', (e) => { e.preventDefault(); chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#updates') }) })
+  // Straight to the download on GitHub, unless this copy can install it by itself
+  $('updateBanner').href = u.oneClick ? chrome.runtime.getURL('options/options.html#updates') : u.release.page
+  $('updateBanner').addEventListener('click', (e) => { e.preventDefault(); chrome.tabs.create({ url: e.currentTarget.href }) })
 })
 $('openOptions').addEventListener('click', (e) => { e.preventDefault(); chrome.runtime.openOptionsPage() })
 

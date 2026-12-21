@@ -172,13 +172,7 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
         if (adBlockDiv == null) {
             adBlockDiv = document.createElement('div');
             adBlockDiv.className = 'tas-adblock-overlay';
-            adBlockDiv.style.cssText = 'display:none;position:absolute;inset:0;pointer-events:none;z-index:20;';
-            const notice = document.createElement('div');
-            notice.className = 'player-adblock-notice';
-            notice.style.cssText = 'color:#fff;background:rgba(0,0,0,0.8);position:absolute;top:0;left:0;padding:5px 8px;font-size:12px;';
-            const p = document.createElement('p');
-            p.style.margin = '0';
-            notice.appendChild(p);
+            adBlockDiv.style.cssText = 'display:none;position:absolute;top:0;right:0;bottom:0;left:0;width:100%;height:100%;min-height:0;margin:0;padding:0;transform:none;pointer-events:none;z-index:20;';
             const stage = document.createElement('div');
             stage.className = 'shields-twitch-stage';
             stage.style.cssText = 'position:absolute;inset:0 0 56px 0;display:none;align-items:center;justify-content:center;padding:16px;pointer-events:none;box-sizing:border-box;';
@@ -200,10 +194,8 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
             card.appendChild(title);
             card.appendChild(reason);
             stage.appendChild(card);
-            adBlockDiv.appendChild(notice);
             adBlockDiv.appendChild(stage);
-            adBlockDiv.P = p;
-            adBlockDiv._tasRefs = { root: adBlockDiv, notice, stage, card, pill, count, title, reason };
+            adBlockDiv._tasRefs = { root: adBlockDiv, stage, card, pill, count, title, reason };
             playerRootDiv.appendChild(adBlockDiv);
         }
         _tasCardRefs = adBlockDiv._tasRefs;
@@ -212,8 +204,8 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
     function _tasRefreshCard() {
         if (!_tasCardRefs) return;
         const txt = _tasPickText();
-        const root = cachedPlayerRootDiv;
-        const compact = !!(root && ((root.clientHeight > 0 && root.clientHeight < 300) || (root.clientWidth > 0 && root.clientWidth < 460)));
+        const box = (_tasCardRefs.root && _tasCardRefs.root.clientHeight > 0) ? _tasCardRefs.root : cachedPlayerRootDiv;
+        const compact = !!(box && ((box.clientHeight > 0 && box.clientHeight < 300) || (box.clientWidth > 0 && box.clientWidth < 460)));
         _tasCardRefs.stage.style.inset = compact ? '0' : '0 0 56px 0';
         _tasCardRefs.stage.style.padding = compact ? '8px 10px' : '16px';
         _tasCardRefs.card.style.maxWidth = compact ? '360px' : '440px';
@@ -273,10 +265,6 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
             if (!_tasAd) { _tasCardShown = false; }
             return;
         }
-        if (_tasAd && _tasAd.bannerText && adBlockDiv.P.textContent !== _tasAd.bannerText) {
-            adBlockDiv.P.textContent = _tasAd.bannerText;
-        }
-        adBlockDiv.style.display = _tasAd ? 'block' : 'none';
         const video = getPlayerVideoElement();
         const noVideo = !video || video.readyState < 2 || video.videoWidth === 0;
         // Paused before the card came up: the viewer sees the frame they paused on, leave it
@@ -285,7 +273,7 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
         const show = blank && !pausedOnFrame && !(_tasHasPicture(video) && !video.paused);
         if (_tasCardShown) { _tasKeepPlaying(video); }
         _tasCardShown = show;
-        _tasCardRefs.notice.style.display = _tasAd && !show ? 'block' : 'none';
+        adBlockDiv.style.display = show ? 'block' : 'none';
         _tasCardRefs.stage.style.display = show ? 'flex' : 'none';
         if (show) { _tasRefreshCard(); }
     }
@@ -332,9 +320,8 @@ const newBannerBlock = `    const _tasLocales = ${JSON.stringify(twitchLocales)}
     }
     function updateAdblockBanner(data) {
         isActivelyStrippingAds = !!data.isStrippingAdSegments;
-        const bannerText = 'Blocking' + (data.isMidroll ? ' midroll' : '') + ' ads' + (data.isStrippingAdSegments ? ' (stripping)' : '') + (data.activeBackupPlayerType ? ' (' + data.activeBackupPlayerType + ')' : '');
         const showBanner = !!(data.hasAds && playerBufferState.isLive);
-        _tasAd = showBanner ? { blank: !!data.adBlank, allAdLaden: !!data.allBackupsAdLaden, backup: !!data.activeBackupPlayerType, bannerText } : null;
+        _tasAd = showBanner ? { blank: !!data.adBlank, allAdLaden: !!data.allBackupsAdLaden } : null;
         if (showBanner && data.adRemainingMs > 0) {
             const target = Date.now() + data.adRemainingMs;
             if (!_tasCountdownEnd || target < _tasCountdownEnd || target - _tasCountdownEnd > 4000) {

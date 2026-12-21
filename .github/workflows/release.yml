@@ -62,7 +62,8 @@ jobs:
           grep -q "\"version\": \"$v\"" extension/manifest.json
           awk -v v="$v" '/^## \[/ { on = index($0, "[" v "]") > 0; next } /^\[/ { on = 0 } on' CHANGELOG.md > changes.md
           test -s changes.md
-          sed "s/VERSION/$v/g" .github/release-notes.md | sed -e '/^CHANGES$/{r changes.md' -e 'd}' > notes.md
+          signed=$(jq -er '[.addons[].updates[].version] | last' firefox/updates-plus.json)
+          sed "s/VERSION/$v/g; s/SIGNED/$signed/g" .github/release-notes.md | sed -e '/^CHANGES$/{r changes.md' -e 'd}' > notes.md
           cat notes.md
 
       # GitHub's own tool, so no third party gets to write to the release

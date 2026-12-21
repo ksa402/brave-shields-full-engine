@@ -3,6 +3,16 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.8.13] - 2026-12-22
+
+### Changed
+- Chromium: a new version now leads straight to its download on GitHub. Letting the extension replace its own files is optional: choose its folder once with "Set up one-click updates".
+- Twitch: no more small "Blocking ads" text in the corner of the player. The message only shows while the screen is blank.
+- The Firefox buttons on a new release lead to the newest signed package instead of one Firefox refuses.
+
+### Fixed
+- Twitch: the ad message is placed correctly in the mobile player.
+
 ## [0.8.12] - 2026-12-20
 
 ### Fixed
@@ -224,6 +234,20 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.8.13]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.13
+[0.8.12]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.12
+[0.8.11]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.11
+[0.8.10]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.10
+[0.8.9]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.9
+[0.8.8]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.8
+[0.8.7]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.7
+[0.8.6]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.6
+[0.8.5]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.5
+[0.8.4]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.4
+[0.8.3]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.3
+[0.8.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.2
+[0.8.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.1
+[0.7.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.7.0
 [0.6.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.6.0
 [0.5.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.5.0
 [0.4.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.4.0

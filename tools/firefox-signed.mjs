@@ -29,7 +29,8 @@ const files = ['plus', 'brave'].map((edition) => {
 gh('release', 'upload', tag, ...files.map((f) => f.file), '--clobber')
 const assets = JSON.parse(gh('release', 'view', tag, '--json', 'assets')).assets
 for (const f of files) if (assets.find((a) => a.name === f.name)?.digest !== 'sha256:' + f.hash) throw new Error(`${f.name}: the upload doesn't match`)
-const notes = gh('release', 'view', tag, '--json', 'body', '--jq', '.body').replace(/-firefox\.zip/g, '-firefox.xpi')
+const notes = gh('release', 'view', tag, '--json', 'body', '--jq', '.body')
+  .replace(/releases\/download\/v[\d.]+\/(shields-(?:plus|brave)-firefox)\.(?:zip|xpi)/g, `releases/download/${tag}/$1.xpi`)
 const tmp = path.join(folder, 'notes.md')
 fs.writeFileSync(tmp, notes)
 gh('release', 'edit', tag, '--notes-file', tmp)

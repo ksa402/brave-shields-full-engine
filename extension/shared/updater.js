@@ -1,8 +1,8 @@
 // Finding and installing new releases from GitHub.
 //
-// An extension loaded by hand isn't updated by the browser. Chromium lets an
-// extension page write to a folder the user picks, so after choosing the
-// extension's own folder once, an update is: download, verify, replace the files
+// An extension loaded by hand isn't updated by the browser. The user can download
+// each version from GitHub. Or, because Chromium lets an extension page write to a
+// folder the user picks, choose the extension's own folder once: then an update is: download, verify, replace the files
 // that changed, reload. Nothing is written before all of these hold:
 //   * the download matches the SHA-256 that GitHub publishes for it
 //   * it is this edition and package, and the version that was announced
