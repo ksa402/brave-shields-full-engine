@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.2] - 2026-12-22
+
+### Fixed
+- Chrome: updating from the settings page could end with "Cannot load extension with file or directory name _metadata" until Chrome was restarted. It happened when another program, such as Finder on a Mac, had left a file in the folder where Chrome keeps its compiled rules. The version you have now does the updating, so the message can appear one last time. ([#1](https://github.com/ksa402/brave-shields-full-engine/issues/1))
+
 ## [0.9.1] - 2026-12-22
 
 A security scan of the whole code. Update recommended.
@@ -285,6 +290,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.9.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.0
 [0.8.16]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.16

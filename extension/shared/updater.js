@@ -151,6 +151,10 @@ export async function install (dir, files, onProgress = () => {}) {
   }
   await Promise.all(Array.from({ length: 6 }, worker))
   await write(dir, 'manifest.json', files.get('manifest.json'))
+  // Chrome keeps its compiled rules in _metadata and clears them on a reload, but
+  // refuses the whole extension if anything else is in there, such as Finder's
+  // .DS_Store. It makes the folder again by itself.
+  await dir.removeEntry('_metadata', { recursive: true }).catch(() => {})
   return changed.length + 1
 }
 
