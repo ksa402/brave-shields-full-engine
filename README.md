@@ -34,6 +34,8 @@ Click a button to download the latest version.
 | **[Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium)**<br>Chromium browsers that still run Manifest V2 | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.zip) |
 | **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.9.0/shields-brave-firefox.xpi) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.9.0/shields-plus-firefox.xpi) |
 
+**Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
+
 Install one edition, not both. Not sure which? **Brave** behaves like Shields does in the Brave browser. **Plus** adds popunder blocking, Twitch ad blocking and [optional tools](#what-it-can-do).
 
 ## Install
@@ -51,7 +53,17 @@ Turn off any other content blocker first, then use the [download](#download) for
 1. Open this page in Firefox and click the download button above.
 2. Allow the installation when Firefox asks, and click **Add**.
 
-The package is signed by Mozilla, so it stays installed. It isn't listed on the Firefox Add-ons site.
+The package is signed by Mozilla, so it stays installed.
+
+#### Firefox: store or GitHub?
+
+| | [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/) | Buttons above (GitHub) |
+|---|---|---|
+| Version | [![Version on Firefox Add-ons](https://img.shields.io/amo/v/shields-plus?label=store)](https://addons.mozilla.org/firefox/addon/shields-plus/) | [![Newest version](https://img.shields.io/github/v/release/ksa402/brave-shields-full-engine?label=newest)](https://github.com/ksa402/brave-shields-full-engine/releases/latest) once Mozilla has signed it |
+| Editions | Plus | Brave and Plus |
+| Updates | By Firefox, from the store | By Firefox, from this project |
+
+New versions reach the store later. While the number there is lower, take the one from GitHub: it has the latest fixes. To Firefox both are the same add-on, so you can only have one of them.
 
 ## Updates
 
@@ -60,7 +72,7 @@ The extension looks for a new version on GitHub once a day and shows it in its p
 - **Chromium browsers**, either way:
   - **By hand:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same.
   - **With one click:** press **Set up one-click updates** in the settings, shown when there's a new version, and choose the folder the extension is loaded from. You do that once. From then on, **Update now** does everything, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced.
-- **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. If you loaded an older version from a zip, install the signed one once.
+- **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. A copy from Firefox Add-ons gets its updates from there instead. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
 
@@ -235,7 +247,7 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 - **Cross-site cookies are blocked.** Brave gives them a temporary jar instead, which an extension can't do in Chromium. If something embedded from another site needs them, set **Block cookies** to **Disabled** for the page in the panel.
 - **Language.** Sites only get your first language, not your whole list. In MV3 that leaves out requests made by a page's scripts, because Chrome's rules can't tell whether the page chose the language itself.
 - **Stand-ins.** Some lists answer a blocked request with a harmless file. For requests made by scripts (`fetch`, XHR), strict sites and Firefox can refuse it, and the page sees a failed request instead.
-- **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. In MV3 that's more likely right after the browser wakes the extension.
+- **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. Fingerprint protection doesn't wait for that: it's there from the start. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
