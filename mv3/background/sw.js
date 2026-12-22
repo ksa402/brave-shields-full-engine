@@ -19,7 +19,7 @@ import { Tabs, pageOf, shownUrl, mayUseHttp, authority, isWeb, originOf, hostOf,
 import { Tokens } from './tokens.js'
 import { DnrManager, isBlockingId } from './dnr.js'
 import { applyControls } from './controls.js'
-import { dailyCheck, afterUpdate } from './updates.js'
+import { dailyCheck } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { forget } from './forget.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
@@ -516,7 +516,6 @@ async function onBoot () {
   await dnr.syncAll()
   await applyControls(settings)
   createMenus()
-  await afterUpdate()
   engine.maybeScheduleUpdate()
 }
 

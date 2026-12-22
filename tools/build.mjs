@@ -647,7 +647,6 @@ function storePackage (dir) {
 export const updateState = async () => ({ version: chrome.runtime.getManifest().version, release: null })
 export const checkForUpdate = updateState
 export const dailyCheck = async () => {}
-export const afterUpdate = async () => {}
 `)
   fs.writeFileSync(path.join(dir, 'shared', 'package.js'), "// Which download this is (written by tools/build.mjs)\nexport const PACKAGE = 'plus-firefox-store'\n")
   edit('manifest.json', (text) => {

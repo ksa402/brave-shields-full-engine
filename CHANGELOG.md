@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.4] - 2026-12-22
+
+### Fixed
+- Chromium: a full-page Cloudflare check opened in a new tab sometimes wasn't recognized. It saw made-up values then, which can make it repeat.
+
+### Removed
+- The optional one-click update in Chromium browsers. Microsoft Defender removed files while the browser was writing them, which left the extension half updated. The settings page still tells you about new versions, with the download from GitHub and how to install it. Get this version by hand, not with **Update now**: unzip it over the extension's folder and reload the extension. Your settings stay.
+
 ## [0.9.3] - 2026-12-22
 
 ### Fixed
@@ -301,6 +309,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.9.4]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.4
 [0.9.3]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.1

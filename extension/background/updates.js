@@ -1,16 +1,15 @@
 // Looks for a new release on GitHub once a day (can be turned off).
-// Installing it is up to the user: see options/updates.js and shared/updater.js.
+// Installing it is up to the user: see options/updates.js.
 import { settings } from './settings.js'
-import { LATEST, newer, pickRelease, findRelease, savedFolder, savedCheck, saveCheck } from '../shared/updater.js'
+import { LATEST, newer, pickRelease, findRelease, savedCheck, saveCheck } from '../shared/updater.js'
 
 const DAY = 24 * 60 * 60 * 1000
 const current = () => chrome.runtime.getManifest().version
 
-// oneClick: the user has chosen the folder, so the settings page can install it
 export async function updateState () {
   const s = await savedCheck()
   const release = s.release && newer(s.release.version, current()) ? s.release : null
-  return { version: current(), release, oneClick: !!release?.sha256 && !!await savedFolder(), checkedAt: s.checkedAt || 0, error: s.error || null }
+  return { version: current(), release, checkedAt: s.checkedAt || 0, error: s.error || null }
 }
 
 export async function checkForUpdate () {
@@ -19,10 +18,7 @@ export async function checkForUpdate () {
     const r = await fetch(LATEST, { cache: 'no-cache', credentials: 'omit', headers: { accept: 'application/vnd.github+json' } })
     let release
     if (r.ok) release = pickRelease(await r.json())
-    else {
-      release = await findRelease()
-      if (release && release.version === prev.release?.version) release = prev.release // that one may have the checksum
-    }
+    else release = await findRelease()
     await saveCheck({ release, checkedAt: Date.now() })
   } catch (e) {
     await saveCheck({ ...prev, error: e.message })
@@ -32,13 +28,4 @@ export async function checkForUpdate () {
 
 export async function dailyCheck () {
   if (settings.global.updateCheck && Date.now() - ((await savedCheck()).checkedAt || 0) > DAY) await checkForUpdate()
-}
-
-// The settings page closes when the extension reloads: bring it back to say so
-export async function afterUpdate () {
-  await chrome.storage.local.remove('update') // where older versions kept it
-  const { updatedTo } = await chrome.storage.local.get('updatedTo')
-  if (!updatedTo) return
-  await chrome.storage.local.remove('updatedTo')
-  if (updatedTo === current()) chrome.tabs.create({ url: chrome.runtime.getURL('options/options.html#updated') })
 }

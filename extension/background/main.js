@@ -18,7 +18,7 @@ import { PopupBlocker, slowPattern } from './popups.js'
 import { Tabs, pageOf, shownUrl, stillThere, mayUseHttp, authority, isWeb, originOf, hostOf, newStats } from './frames.js'
 import { Tokens } from './tokens.js'
 import { applyControls } from './controls.js'
-import { dailyCheck, afterUpdate } from './updates.js'
+import { dailyCheck } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { forget } from './forget.js'
 import { standIns } from './standins.js'
@@ -524,7 +524,6 @@ standIns.listen()
   await loadData()
   applyControls(settings)
   createMenus()
-  afterUpdate()
   engine.maybeScheduleUpdate()
   // pick up tabs that were open before the extension started
   chrome.tabs.query({}, (all) => {

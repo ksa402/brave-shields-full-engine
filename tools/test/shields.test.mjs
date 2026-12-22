@@ -251,6 +251,7 @@ for (const fake of [{ statusCode: 200 }, { type: 'sub_frame' }, { responseHeader
 cf.onCommitted(5, 'https://news.com/'); cf.onResponse(answer(5, 'https://tracker.com/'))
 assert.ok(!cf.covers(5, 3, 'https://tracker.com/ad') && !cf.covers(5, 0, 'https://news.com/'))
 cf.onCommitted(5, 'https://shop.com/'); assert.ok(!cf.covers(5, 0, 'https://shop.com/') && !cf.covers(5, 3, 'https://tracker.com/ad'), 'a page without an answer of its own')
+cf.onResponse(answer(7, 'https://new.com/')); cf.onCommitted(7, 'about:blank'); assert.ok(!cf.covers(7, 3, 'https://new.com/')); cf.onCommitted(7, 'https://new.com/'); assert.ok(cf.covers(7, 0, 'https://new.com/') && cf.covers(7, 3, 'about:blank', 'https://new.com'), 'in a new tab')
 assert.deepEqual(['173.245.48.1', '104.16.0.0', '104.27.255.255', '104.28.0.0', '172.71.255.255', '172.72.0.0', '2606:4700::1', '2606:4701::1', '2a06:98c7::1', '2a06:98c8::1', '::ffff:104.18.1.2', '127.0.0.1', '::1', '192.168.1.1', '8.8.8.8', '11.0.0.1', '', undefined].map(CF.fromCloudflare),
   [true, true, true, false, true, false, true, false, true, false, true, true, true, true, false, false, false, false])
 // VPNs with made-up addresses, and networks with only IPv6
@@ -315,80 +316,24 @@ const U = await imp('shared/updater.js')
 const { PACKAGE } = await imp('shared/package.js')
 assert.equal(PACKAGE, 'plus-chromium-mv3')
 assert.deepEqual([['0.6.0', '0.5.9'], ['v1.0.0', '0.9.9'], ['0.10.0', '0.9.0'], ['0.5.0', '0.5.0'], ['0.4.0', '0.5.0'], ['junk', '0.1.0']].map((x) => U.newer(...x)), [true, true, true, false, false, false])
-const zlib = await import('node:zlib'); const { createHash } = await import('node:crypto')
-function zip (files) { // [name, text, stored?]
-  const parts = []; const central = []; let at = 0
-  for (const [name, text, stored] of files) {
-    const n = Buffer.from(name); const raw = Buffer.from(text); const data = stored ? raw : zlib.deflateRawSync(raw)
-    const h = Buffer.alloc(30); h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(stored ? 0 : 8, 8); h.writeUInt32LE(data.length, 18); h.writeUInt32LE(raw.length, 22); h.writeUInt16LE(n.length, 26)
-    const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(stored ? 0 : 8, 10); c.writeUInt32LE(data.length, 20); c.writeUInt32LE(raw.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42)
-    parts.push(h, n, data); central.push(c, n); at += 30 + n.length + data.length
-  }
-  const cd = Buffer.concat(central); const e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(files.length, 8); e.writeUInt16LE(files.length, 10); e.writeUInt32LE(cd.length, 12); e.writeUInt32LE(at, 16)
-  return new Uint8Array(Buffer.concat([...parts, cd, e])).buffer
-}
-const good = [['manifest.json', '{"version":"9.0.0"}'], ['shared/package.js', "export const PACKAGE = 'plus-chromium-mv3'"], ['a/b.txt', 'hi', true]]
-assert.deepEqual([...(await U.unzip(zip(good))).keys()], ['manifest.json', 'shared/package.js', 'a/b.txt'])
-for (const bad of ['../x.js', '/etc/x', 'a/../../x', 'C:/x', 'a\\\\b']) await assert.rejects(U.unzip(zip([[bad, 'x']])), undefined, bad)
-const sha = (b) => createHash('sha256').update(Buffer.from(b)).digest('hex')
 const base = 'https://github.com/ksa402/brave-shields-full-engine/releases/download/v9.0.0/'
-const rel = (o = {}) => ({ tag_name: 'v9.0.0', assets: [{ name: 'shields-plus-chromium-mv3.zip', digest: 'sha256:' + sha(zip(good)), browser_download_url: base + 'x.zip', ...o }] })
+const rel = (o = {}) => ({ tag_name: 'v9.0.0', assets: [{ name: 'shields-plus-chromium-mv3.zip', browser_download_url: base + 'x.zip', ...o }] })
 assert.equal(U.pickRelease(rel()).version, '9.0.0')
-for (const o of [{ digest: null }, { name: 'shields-brave-chromium-mv3.zip' }, { browser_download_url: 'https://evil.example/x.zip' }]) assert.equal(U.pickRelease(rel(o)), null)
+for (const o of [{ name: 'shields-brave-chromium-mv3.zip' }, { browser_download_url: 'https://evil.example/x.zip' }]) assert.equal(U.pickRelease(rel(o)), null)
 assert.equal(U.pickRelease({ ...rel(), prerelease: true }), null)
 assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.zip' }), 'plus-firefox'), null)
 assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.xpi' }), 'plus-firefox').name, 'shields-plus-firefox.xpi')
 for (const e of ['plus', 'brave']) for (const { updates } of Object.values(JSON.parse(fs.readFileSync(path.join(root, `firefox/updates-${e}.json`), 'utf8')).addons)) for (const u of updates) assert.ok(u.update_link.endsWith(`/v${u.version}/shields-${e}-firefox.xpi`) && /^sha256:[0-9a-f]{64}$/.test(u.update_hash))
-await assert.rejects(U.download({ ...U.pickRelease(rel()), url: 'https://evil.example/x.zip' }), /GitHub/)
 const realFetch = globalThis.fetch
-const serve = (buf) => { globalThis.fetch = async () => new Response(buf) }
-serve(zip(good)); assert.equal((await U.download(U.pickRelease(rel()))).size, 3)
-serve(zip([['manifest.json', '{"version":"9.0.0"}'], ['evil.js', 'x']])); await assert.rejects(U.download(U.pickRelease(rel())), /checksum/)
-for (const [files, why] of [[[['manifest.json', '{"version":"8.0.0"}'], good[1]], /wrong version/], [[good[0], ['shared/package.js', "'brave-firefox'"]], /another package/]]) {
-  serve(zip(files)); await assert.rejects(U.download(U.pickRelease(rel({ digest: 'sha256:' + sha(zip(files)) }))), why)
-}
 // without GitHub's API
 const gh = 'https://github.com/ksa402/brave-shields-full-engine/releases/'
 const pages = (at, file) => { globalThis.fetch = async (url) => url.endsWith('/latest') ? { ok: true, status: 200, url: at } : { ok: file === 200, status: file, url } }
 pages(gh + 'tag/v9.0.0', 200); const plain = await U.findRelease('plus-chromium-mv2')
-assert.deepEqual([plain.version, plain.url, plain.sha256, plain.page], ['9.0.0', gh + 'download/v9.0.0/shields-plus-chromium-mv2.zip', null, gh + 'tag/v9.0.0'])
-await assert.rejects(U.download(plain), /checksum/)
+assert.deepEqual([plain.version, plain.url, plain.page], ['9.0.0', gh + 'download/v9.0.0/shields-plus-chromium-mv2.zip', gh + 'tag/v9.0.0'])
 pages(gh + 'tag/v9.0.0', 404); assert.equal(await U.findRelease('plus-firefox'), null)
 for (const at of ['https://evil.example/releases/tag/v9.0.0', gh + 'tag/v9.0.0/x', gh]) { pages(at, 200); await assert.rejects(U.findRelease()) }
 globalThis.fetch = realFetch
-// a folder in memory, with the File System Access methods the updater uses
-const writes = []
-const folderOf = (tree, hook = {}, at = '') => ({
-  getDirectoryHandle: async (n, o) => { if (!tree[n]) { if (!o?.create) throw new Error('no dir'); tree[n] = {} } return folderOf(tree[n], hook, at + n + '/') },
-  getFileHandle: async (n, o) => {
-    if (!(n in tree)) { if (!o?.create) throw new Error('no file'); tree[n] = new Uint8Array() }
-    return {
-      getFile: async () => { if (!(n in tree)) throw new Error('gone'); return new Blob([tree[n]]) },
-      createWritable: async () => { let d; return { write: async (x) => { await hook.write?.(at + n); d = x }, abort: async () => {}, close: async () => { await hook.close?.(at + n); tree[n] = d; writes.push(at + n); hook.closed?.(tree, n) } } }
-    }
-  }
-})
-const enc = (x) => new TextEncoder().encode(x)
-const oldDisk = () => ({ 'manifest.json': enc('{"version":"0.5.0"}'), a: { 'b.txt': enc('hi') }, shared: { 'package.js': enc('old') }, 'old.js': enc('1') })
-const newFiles = await U.unzip(zip(good))
-const disk = oldDisk()
-await U.install(folderOf(disk), newFiles)
-assert.deepEqual(writes, ['shared/package.js', 'manifest.json'])
-assert.deepEqual(Buffer.from(disk['manifest.json']), Buffer.from(newFiles.get('manifest.json')))
-// whatever stops it, the old version is still whole
-const once = (name, what) => { let n = 0; return (x) => { if (x === name && !n++) throw new Error(what) } }
-let quarantined = 0
-for (const [hook, why] of [
-  [{ write: once('manifest.json', 'disk full') }, /disk full/],
-  [{ close: once('shared/package.js', 'blocked') }, /blocked/],
-  [{ close: once('manifest.json', 'blocked') }, /blocked/],
-  [{ closed: (tree, n) => { if (n === 'package.js' && !quarantined++) delete tree[n] } }, /antivirus/]
-]) {
-  const d = oldDisk()
-  await assert.rejects(U.install(folderOf(d, hook), newFiles), why)
-  assert.deepEqual(d, oldDisk())
-}
-ok('updates: verified by checksum, right package, only changed files, all or nothing')
+ok('updates: only from our releases, right package, never a prerelease')
 
 // --- reports
 const { cleanAddress, reportUrl, browserName } = await imp('popup/report.js')

@@ -81,7 +81,8 @@ export class Challenges {
   onCommitted (tabId, url) {
     if (this.coming.get(tabId) === page(url)) this.pages.set(tabId, hostOf(url))
     else this.pages.delete(tabId)
-    this.coming.delete(tabId)
+    // A new tab's own blank page can be reported after the check has answered
+    if (url !== 'about:blank') this.coming.delete(tabId)
   }
 
   forget (tabId) { this.pages.delete(tabId); this.coming.delete(tabId) }

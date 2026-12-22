@@ -44,7 +44,7 @@ Turn off any other content blocker first, then use the [download](#download) for
 
 **Chromium browsers**
 
-1. Unzip it to a folder you'll keep, for example in Documents. Folders inside `AppData` or `Program Files` work, but can't be updated with one click.
+1. Unzip it to a folder you'll keep, for example in Documents.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the folder that contains `manifest.json`.
 
@@ -69,9 +69,7 @@ New versions reach the store later. While the number there is lower, take the on
 
 The extension looks for a new version on GitHub once a day and shows it in its panel. Click it to go to the download on GitHub. You can turn the check off in the settings.
 
-- **Chromium browsers**, either way:
-  - **By hand:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same.
-  - **With one click:** press **Set up one-click updates** in the settings, shown when there's a new version, and choose the folder the extension is loaded from. You do that once. From then on, **Update now** does everything, though the browser may ask you to allow editing again. The download is checked against the SHA-256 that GitHub publishes before anything is replaced.
+- **Chromium browsers:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
 - **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. A copy from Firefox Add-ons gets its updates from there instead. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
@@ -115,7 +113,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Custom filters, filter lists by URL, and all of Brave's 60+ lists | ✅ | ✅ |
 | Lists and rules updated every 24 hours, or every 1, 6 or 12 | ✅ | ✅ |
 | Report a site that breaks or shows ads, right from the panel and without an account | ✅ | ✅ |
-| Get told about new versions, with a link to the download or an optional one-click update (Chromium) | ✅ | ✅ |
+| Get told about new versions, with a link to the download | ✅ | ✅ |
 | Remove an element until the next reload | — | ✅ |
 | Back up, restore and reset settings | — | ✅ |
 

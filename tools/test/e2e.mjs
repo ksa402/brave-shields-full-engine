@@ -693,9 +693,9 @@ try {
   if (!store) {
     githubLimit = true
     const limited = await msg({ type: 'checkUpdate' })
-    check('GitHub refusing for an hour is no error', !limited.error && limited.release?.version === '99.0.0' && !!limited.release.sha256, limited)
+    check('GitHub refusing for an hour is no error', !limited.error && limited.release?.version === '99.0.0', limited)
     if (!ff) await ui.run('new Promise((r) => { const o = indexedDB.open("updater", 1); o.onsuccess = () => { const t = o.result.transaction("kv", "readwrite"); t.objectStore("kv").delete("check"); t.oncomplete = () => { o.result.close(); r() } } })')
-    if (!ff) { const fresh = await msg({ type: 'checkUpdate' }); check('... even the first time, for a download', !fresh.error && fresh.release?.version === '99.0.0' && fresh.release.sha256 === null, fresh) }
+    if (!ff) { const fresh = await msg({ type: 'checkUpdate' }); check('... even the first time, for a download', !fresh.error && fresh.release?.version === '99.0.0', fresh) }
     githubLimit = false
     await msg({ type: 'checkUpdate' })
   }
@@ -704,12 +704,8 @@ try {
     check('lists update every 24 hours by default', await until(() => o.run('document.getElementById("listUpdateHours").value === "24"')))
     await o.run('(() => { const s = document.getElementById("listUpdateHours"); s.value = "6"; s.dispatchEvent(new Event("change")) })()')
     check('... and another interval is kept', await until(async () => (await msg({ type: 'getOptions' })).global.listUpdateHours === 6))
-    check('settings page offers the update', await until(() => o.run('!document.getElementById("downloadUpdate").hidden && !document.getElementById("setupUpdate").hidden && document.getElementById("installUpdate").hidden')))
+    check('settings page offers the update', await until(() => o.run('!document.getElementById("downloadUpdate").hidden && /chrome:/.test(document.getElementById("updateHelp").textContent) && !document.getElementById("updateHelp").hidden')))
     check('... as a direct download from GitHub', await o.run('document.getElementById("downloadUpdate").href') === found.release.url, found)
-    // a folder that isn't the extension's own must be refused and left alone
-    await o.run(`navigator.storage.getDirectory().then(async (d) => { const w = await (await d.getFileHandle('manifest.json', { create: true })).createWritable(); await w.write(JSON.stringify({ name: chrome.runtime.getManifest().name })); await w.close(); window.showDirectoryPicker = async () => d; document.getElementById('setupUpdate').click() })`)
-    const names = 'navigator.storage.getDirectory().then(async (d) => { const n = []; for await (const k of d.keys()) n.push(k); return n.join() })'
-    check('wrong folder refused, nothing left in it', await until(() => o.run('/folder/.test(document.getElementById("appUpdateResult").textContent)')) && await o.run(names) === 'manifest.json', await o.run('document.getElementById("appUpdateResult").textContent'))
     await o.close()
     const q = await open('https://news.example/ads?secret=1')
     const tid = await ui.run('chrome.tabs.query({}).then((t) => t.find((x) => x.url.includes("secret=1")).id)')
