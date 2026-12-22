@@ -15,6 +15,11 @@ import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
 // Lists that only make sense in Brave for iOS
 const SKIP_LISTS = new Set(['9F38E77A-64AA-4C5F-AF37-727CAE1266FF'])
 
+// Plus: YouTube's "Experiencing interruptions?" message, which it shows to ad blockers.
+// Brave's list hides it too, but only in aggressive mode, and with it every other message
+// in the same box. This hides the one message.
+export const PLUS_RULES = 'www.youtube.com##snackbar-view-model:has-text(Experiencing interruptions?)\n'
+
 // --- tiny IndexedDB key/value store ---------------------------------------
 const db = new Promise((resolve, reject) => {
   const req = indexedDB.open('shields', 1)
@@ -215,7 +220,7 @@ class EngineManager {
       this.refreshCatalog()
       const lists = this.enabledLists()
       const d = await this.part('default', lists.filter((e) => e.first_party_protections), '', force)
-      const a = await this.part('additional', lists.filter((e) => !e.first_party_protections), settings.global.customFilters, force)
+      const a = await this.part('additional', lists.filter((e) => !e.first_party_protections), (PLUS ? PLUS_RULES : '') + settings.global.customFilters, force)
       let shields
       try {
         shields = Shields.deserialize(d.dat, a.dat)

@@ -381,7 +381,7 @@ const d = new wasm.EngineBuilder()
 const listText = fs.readFileSync(path.join(root, 'extension/data/lists/default.txt'), 'utf8')
 d.add_list(listText, 1)
 const s = wasm.Shields.deserialize(d.build(), new wasm.EngineBuilder().build())
-const { markTrusted } = await imp('background/engine.js')
+const { markTrusted, PLUS_RULES } = await imp('background/engine.js')
 const marked = markTrusted(fs.readFileSync(path.join(root, 'extension/data/resources.json'), 'utf8'))
 s.use_resources(marked)
 const hosts = new Set([...listText.matchAll(/^([a-z0-9.-]+\.[a-z]+)(?:,[^#]*)?##\+js\(/gm)].map((m) => m[1]))
@@ -397,6 +397,16 @@ console.log(`   scriptlet calls on ${hosts.size} sites: ${covered}/${asked} cove
 assert.ok(asked > 1000 && covered / asked > 0.98)
 assert.ok(Object.values(SCRIPTLETS).every((f) => typeof f === 'function'))
 ok('scriptlets packaged for Chrome')
+{
+  // YouTube's message to ad blockers: hidden in standard mode, on YouTube only
+  const { safeActions } = await imp('shared/safe-css.js'); const { slowPattern } = await imp('background/popups.js')
+  const list = new wasm.EngineBuilder(); list.add_list(PLUS_RULES, 0)
+  const shields = new wasm.Shields(new wasm.EngineBuilder(), list)
+  const rules = (url) => safeActions(JSON.parse(shields.url_cosmetic_resources(url, false)).procedural_actions, slowPattern)
+  assert.equal(rules('https://www.youtube.com/watch?v=x').length, 1)
+  assert.equal(rules('https://example.com/').length, 0)
+  ok("YouTube's interruptions message")
+}
 // --- hostile filter lists
 {
   const { safeActions: actions, safeSelector, safeSelectors, loadsSomething } = await imp('shared/safe-css.js')
