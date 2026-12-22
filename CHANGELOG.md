@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Fingerprint protection in web workers, which pages could use to read the real values. A few kinds stay out of reach: see [Limitations](README.md#limitations).
+
+### Fixed
+- Microsoft Defender mistook a harmless file in the Helium and Firefox packages (the stand-in for Google's ad script) for malware and removed it.
+
 ## [0.9.4] - 2026-12-22
 
 ### Fixed

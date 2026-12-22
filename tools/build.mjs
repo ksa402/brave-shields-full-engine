@@ -569,6 +569,7 @@ function plainEdition (dir) {
   if (m.browser_specific_settings) Object.assign(m.browser_specific_settings.gecko, { id: 'shields@ksa402.github.io', update_url: UPDATE_URL('brave') })
   fs.writeFileSync(file, JSON.stringify(m, null, 2) + '\n')
 }
+const STAND_IN_NOTE = '// Harmless stand-in for a script the ad blocker stopped, from Brave\'s ad block resources.\n// Does nothing when loaded as a module: it would show the page its address.\n'
 // Stand-in files for the packages that run the engine live (background/standins.js).
 // Only the ones the packaged lists ask for: any other still works as a data: address.
 // So do those with code Mozilla's check objects to, left out of the Firefox package.
@@ -588,7 +589,9 @@ function standInFiles (dir, skip = () => false) {
     if (fs.existsSync(file)) throw new Error(`two stand-ins called ${r.name}`)
     // As a module it would show the page its address, which is this installation's: do
     // nothing then. (`this` is undefined only in modules.)
-    if (/javascript/.test(r.kind.mime)) content = `if (this !== undefined) {\n${content}\n}\n`
+    // The note is for whoever opens the file. Without it Microsoft Defender mistook one of
+    // them (adsbygoogle) for malware and removed it, though not the same code from Brave.
+    if (/javascript/.test(r.kind.mime)) content = `${STAND_IN_NOTE}if (this !== undefined) {\n${content}\n}\n`
     fs.writeFileSync(file, content)
     names.push(r.name)
   }
