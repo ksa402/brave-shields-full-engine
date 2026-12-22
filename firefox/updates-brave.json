@@ -3,16 +3,6 @@
     "shields@ksa402.github.io": {
       "updates": [
         {
-          "version": "0.8.9",
-          "update_link": "https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.8.9/shields-brave-firefox.xpi",
-          "update_hash": "sha256:c59374065749ca69d52d5706504a68bdc2ae37a2c6c7bfcf7b552282543baab6",
-          "applications": {
-            "gecko": {
-              "strict_min_version": "128.0"
-            }
-          }
-        },
-        {
           "version": "0.8.11",
           "update_link": "https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.8.11/shields-brave-firefox.xpi",
           "update_hash": "sha256:e102455b5ef01bc6f79e3b44e45daee7443fa9545a816b56a3ae29ce32f1f3e4",
@@ -26,6 +16,16 @@
           "version": "0.9.0",
           "update_link": "https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.9.0/shields-brave-firefox.xpi",
           "update_hash": "sha256:8952094d97e1a86e2f97b9fb1f65993f2321bfd7430bd7b1fbd01d0870f49fea",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "128.0"
+            }
+          }
+        },
+        {
+          "version": "0.9.1",
+          "update_link": "https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.9.1/shields-brave-firefox.xpi",
+          "update_hash": "sha256:52dbc516558373c4fe333e0d140337fa9eb95ac136dd3091b48c40fc50e0bdfb",
           "applications": {
             "gecko": {
               "strict_min_version": "128.0"
