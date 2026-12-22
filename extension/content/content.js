@@ -74,7 +74,7 @@
   const settle = (cfg) => {
     const farbling = cfg.shields && cfg.farbling ? { ...cfg.farbling, token: relatives.length ? null : cfg.farbling.token } : null
     const on = !!cfg.shields
-    document.dispatchEvent(new CustomEvent(hook + 'settings', { detail: JSON.stringify({ farbling, gpc: on && !!cfg.gpc, forceEnglish: on && !!cfg.forceEnglish, word: cfg.word || null }) }))
+    document.dispatchEvent(new CustomEvent(hook + 'settings', { detail: JSON.stringify({ farbling, gpc: on && !!cfg.gpc, forceEnglish: on && !!cfg.forceEnglish, word: cfg.word || null, open: cfg.open ?? null }) }))
   }
 
   let applied = false
@@ -179,7 +179,7 @@
     if (!early) hook = cfg.hook
     const parts = []
     if (!early && !cfg.skipMainWorldProtections && (cfg.farbling || cfg.gpc || cfg.forceEnglish) && self.__shieldsPageProtections) {
-      runInPage(`${self.__shieldsPageProtections.replace(/\(null\)$/, '')}(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish, word: cfg.word, hook: cfg.hook })})`)
+      runInPage(`${self.__shieldsPageProtections.replace(/\(null\)$/, '')}(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish, word: cfg.word, hook: cfg.hook, open: cfg.open })})`)
     }
     if (cfg.twitchAdblock && !cfg.skipTwitchVaft && self.__shieldsTwitchVaft) {
       parts.push(`(function(__shieldsTwitchText){\n${self.__shieldsTwitchVaft}\n})(${JSON.stringify(cfg.twitchOverlay || null)});`)

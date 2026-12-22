@@ -25,7 +25,8 @@ import { standIns } from './standins.js'
 import { PACKAGE } from '../shared/package.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { loadText } from '../shared/lang.js'
-import { addNonce } from './csp.js'
+import { addNonce, letsBlobWorkersLoad } from './csp.js'
+import { watchWorkerFiles } from './workers.js'
 import { EARLY } from '../shared/early.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
@@ -231,6 +232,7 @@ function primaryLanguage () {
   return l === base ? l : `${l},${base};q=0.9`
 }
 
+const workersOpen = new Map() // frame -> can its blob: workers load scripts?
 const challenges = new Challenges()
 let earlyHash = ''
 crypto.subtle.digest('SHA-256', new TextEncoder().encode(EARLY)).then((h) => { earlyHash = 'sha256-' + btoa(String.fromCharCode(...new Uint8Array(h))) })
@@ -286,6 +288,7 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
   }
   // Strict CSPs block inline scripts, including our scriptlets and farbling
   const frame = `${d.tabId}:${d.frameId}`
+  workersOpen.set(frame, letsBlobWorkersLoad(headers))
   const nonce = [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, '0')).join('')
   const patched = !check && addNonce(headers, nonce, earlyHash)
   if (patched) { headers = patched; changed = true; nonces.set(frame, nonce) } else nonces.delete(frame)
@@ -385,6 +388,7 @@ async function frameConfig (tabId, frameId, frameUrl, origin, tab) {
     word,
     hook,
     cspNonce: nonces.get(`${tabId}:${frameId}`),
+    open: isWeb(frameUrl) ? workersOpen.get(`${tabId}:${frameId}`) : undefined,
     twitchAdblock: twitch,
     twitchOverlay,
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
@@ -394,6 +398,9 @@ async function frameConfig (tabId, frameId, frameUrl, origin, tab) {
     cosmetic: cosmeticFor(url, topUrl, frameId, s)
   }
 }
+
+// Firefox: our code goes into the files of workers
+watchWorkerFiles(frameConfig)
 
 // Fast path: push the config as soon as the frame commits (as uBlock Origin
 // does in MV2), so scriptlets and farbling usually land before page scripts.
@@ -419,7 +426,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   tabs.forget(tabId)
   upgraded.delete(tabId)
   challenges.forget(tabId)
-  for (const k of nonces.keys()) if (k.startsWith(tabId + ':')) nonces.delete(k)
+  for (const map of [nonces, workersOpen]) for (const k of map.keys()) if (k.startsWith(tabId + ':')) map.delete(k)
 })
 
 // ---------------------------------------- badge (blocked count, like the Shields icon)

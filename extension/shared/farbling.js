@@ -21,10 +21,15 @@
 // then. So this runs without a config first: everything is on, with values made up for
 // this one document. content.js offers a secret name, before any script of the page has
 // run, and sends the settings under it: see settle().
+//
+// The same function protects workers, in front of their own code: see watchWorkers().
+// There the config also has worker: { pending: a secret name | null, url, load, open, ff, ints }.
 export function pageProtections (config) {
   'use strict'
-  const win = window
-  let pending = !config
+  const inPage = typeof window !== 'undefined'
+  const win = inPage ? window : self
+  const worker = (config && config.worker) || null
+  let pending = !config || !!(worker && worker.pending)
   let { farbling, gpc, forceEnglish, word: WORD, hook: HOOK } = config || { __proto__: null, farbling: { __proto__: null, token: win.crypto.getRandomValues(new win.Uint32Array(4)), exceptions: [], reduceLanguage: true } }
   const { Proxy, Map, WeakMap, WeakSet, BigInt, Number, String, Uint8Array, Float32Array, MutationObserver } = win
   const { apply, construct, getPrototypeOf, ownKeys, get: readProperty, has: hasProperty } = win.Reflect
@@ -39,6 +44,13 @@ export function pageProtections (config) {
   const { parse } = win.JSON
   const arrayValues = win.Array.prototype.values
   const { iterator, toStringTag } = win.Symbol
+  const { Blob, URL, XMLHttpRequest } = win
+  const { createObjectURL, revokeObjectURL } = URL
+  const { stringify } = win.JSON
+  const { getRandomValues } = win.Crypto.prototype
+  const { crypto } = win
+  const { Uint32Array } = win
+  const SOURCE = apply(win.Function.prototype.toString, pageProtections, [])
 
   const getterOf = (obj, prop) => {
     for (let o = obj; o; o = getPrototypeOf(o)) { const d = descriptorOf(o, prop); if (d) return d.get }
@@ -106,10 +118,27 @@ export function pageProtections (config) {
     } catch (_) {}
   }
 
+  const navigatorOf = (w) => { const N = w.Navigator || w.WorkerNavigator; return N && N.prototype }
+  // A constructor replaced everywhere the page can find it. make(original, arguments, new.target)
+  const wrapClass = (w, name, make) => {
+    try {
+      const Real = w[name]
+      if (typeof Real !== 'function') return
+      const P = Real.prototype
+      const desc = descriptorOf(w, name)
+      const Ours = new Proxy(Real, { __proto__: null, construct: (t, args, target) => make(t, args, target === Ours ? t : target) })
+      defineProperty(w, name, { __proto__: null, value: Ours, writable: true, enumerable: false, configurable: true })
+      note(w, name, 'value', desc)
+      const was = descriptorOf(P, 'constructor')
+      defineProperty(P, 'constructor', { __proto__: null, value: Ours, writable: true, enumerable: false, configurable: true })
+      note(P, 'constructor', 'value', was)
+    } catch (_) {}
+  }
+
   // Plus option: English (US) everywhere a page can read the language. Only the
   // default changes: a page that names a language, for a date or a request, gets it.
   function english (w) {
-    const NP = w.Navigator && w.Navigator.prototype
+    const NP = navigatorOf(w)
     if (NP) {
       define(NP, 'language', () => 'en-US')
       define(NP, 'languages', () => freeze(['en-US', 'en']))
@@ -303,10 +332,16 @@ export function pageProtections (config) {
     }
   }
   let farbledIntCache = newMap()
+  const useInts = (ints) => { if (ints) { farbledIntCache.set(1, ints[0]); farbledIntCache.set(7, ints[1]) } }
+  if (worker) useInts(worker.ints)
   const farbleInteger = (key, spoof, min, max) => {
     if (!farbledIntCache.has(key)) farbledIntCache.set(key, Number(prng(key)() % BigInt(1 + max - min)) + min)
     return farbledIntCache.get(key) + spoof
   }
+
+  const MEMORY = [2, 4, 8, 16, 32]
+  const memoryTop = (real) => { for (let i = 0; i < MEMORY.length; i++) if (MEMORY[i] === real) return i; return MEMORY.length - 1 }
+  const memoryStep = (real) => memoryTop(real) <= 1 ? 0 : farbleInteger(7, 0, 0, memoryTop(real) - 1)
 
   const shuffled = (list, random) => {
     const a = copyOf(list)
@@ -388,7 +423,7 @@ export function pageProtections (config) {
   // page could look for is left behind: our contentWindow getter answers to a word only
   // we know. In an SVG document createElement() would make something else.
   const XHTML = 'http://www.w3.org/1999/xhtml'
-  const { createElementNS } = win.Document.prototype
+  const { createElementNS, querySelector } = inPage ? win.Document.prototype : { __proto__: null }
   const make = (doc, name) => apply(createElementNS, doc, [XHTML, name])
   function installed (w, doc) {
     if (!WORD) return false
@@ -402,15 +437,15 @@ export function pageProtections (config) {
   // A page can reach a new same-origin frame before any content script runs in it: at
   // window[0] as soon as it's in the page. So every way to put one there is followed by
   // a look at the window's frames, as Brave does natively.
-  const ownerOf = getterOf(win.Node.prototype, 'ownerDocument')
-  const viewOf = getterOf(win.Document.prototype, 'defaultView')
-  const stateOf = getterOf(win.Document.prototype, 'readyState')
-  const startOf = getterOf(win.Range.prototype, 'startContainer')
-  const eventView = getterOf(win.UIEvent.prototype, 'view')
-  const countOf = getterOf(win, 'length')
-  const closedOf = getterOf(win, 'closed')
-  const observe = MutationObserver.prototype.observe
-  const disconnect = MutationObserver.prototype.disconnect
+  const inPageGetter = (name, prop) => inPage ? getterOf(win[name].prototype, prop) : null
+  const ownerOf = inPageGetter('Node', 'ownerDocument')
+  const viewOf = inPageGetter('Document', 'defaultView')
+  const stateOf = inPageGetter('Document', 'readyState')
+  const startOf = inPageGetter('Range', 'startContainer')
+  const eventView = inPageGetter('UIEvent', 'view')
+  const countOf = inPage ? getterOf(win, 'length') : null
+  const closedOf = inPage ? getterOf(win, 'closed') : null
+  const { observe, disconnect } = inPage ? MutationObserver.prototype : { __proto__: null }
   const seen = newWeakSet() //    documents that are being watched
   const watchers = newWeakMap() // document -> puts its listeners (back) in place
   const known = newWeakMap() //   window -> its frames that have been looked at
@@ -514,6 +549,194 @@ export function pageProtections (config) {
     })
   }
 
+  // ---------------- workers ----------------
+  // They have a navigator, canvas and WebGL of their own, and no content script runs in
+  // them. So a page's worker gets this function in front of its code.
+  //   blob: and data:  the page made the code: put together with ours in a new blob
+  //   http(s)          a blob that protects itself and then loads the address. It isn't at
+  //                    that address then: see relocate(). A page's CSP can forbid it, so it
+  //                    has to be known not to (`open`). In Firefox the background puts our
+  //                    code into the file on its way here, and nothing changes for the page.
+  // The token is in that code, so its address is gone before the worker can run anything.
+  const ff = worker ? worker.ff : 'mozInnerScreenX' in win
+  const hrefOf = getterOf(URL.prototype, 'href')
+  const typeOf = getterOf(Blob.prototype, 'type')
+  const baseOf = inPageGetter('Node', 'baseURI')
+  const { postMessage: post } = win.Worker ? win.Worker.prototype : { __proto__: null }
+  const { open: xhrOpen, send: xhrSend } = XMLHttpRequest ? XMLHttpRequest.prototype : { __proto__: null }
+  const responseOf = XMLHttpRequest && getterOf(XMLHttpRequest.prototype, 'responseText')
+  const attribute = inPage ? win.Element.prototype.getAttribute : null
+  const types = win.trustedTypes
+  const createPolicy = types && types.createPolicy
+  const Compile = win.Function
+  const blobs = newMap() // address -> the blob the page made it for
+  const forgetBlob = (url) => { blobs.set(url, undefined) }
+  const waiting = [] //    workers that started before the settings were here
+  const { origin } = win //   page's or worker's own, read before anyone could change it
+  let policy // may a blob: worker load a script here? undefined: not told
+
+  const startsWith = (text, start) => apply(substring, text, [0, start.length]) === start
+  const contains = (text, part) => apply(indexOf, text, [part, 0]) >= 0
+  const secret = () => { const r = apply(getRandomValues, crypto, [new Uint32Array(4)]); return 's' + r[0] + '-' + r[1] + '-' + r[2] + '-' + r[3] }
+  // A blob of these parts. Array.prototype has no say in reading the list.
+  const join = (parts, type) => {
+    let i = 0
+    const next = () => i < parts.length ? { __proto__: null, done: false, value: parts[i++] } : { __proto__: null, done: true, value: undefined }
+    return apply(createObjectURL, URL, [new Blob({ __proto__: null, [iterator]: () => ({ __proto__: null, next }) }, { __proto__: null, type })])
+  }
+
+  // Code that can show its own source (data:) or lives longer (shared) gets a token made
+  // from the real one, and the numbers that would differ then
+  const NAME = [119, 111, 114, 107, 101, 114]
+  const NCores = navigatorOf(win) && getterOf(navigatorOf(win), 'hardwareConcurrency')
+  const NMemory = navigatorOf(win) && getterOf(navigatorOf(win), 'deviceMemory')
+  const realCores = NCores ? read(NCores, win.navigator) : 0
+  const realMemory = NMemory ? read(NMemory, win.navigator) : 0
+  const tokenFor = (apart) => {
+    if (!apart) return TOKEN
+    const h = hmac(NAME, NAME.length)
+    const word = (o) => ((h[o] << 24) | (h[o + 1] << 16) | (h[o + 2] << 8) | h[o + 3]) >>> 0
+    return [word(0), word(4), word(8), word(12)]
+  }
+  const intsFor = (apart) => apart && farbling ? [realCores < 4 ? 0 : farbleInteger(1, 0, 0, realCores - 4), realMemory ? memoryStep(realMemory) : 0] : null
+
+  // Written out by hand: JSON.stringify() would ask Object.prototype.toJSON
+  const list = (items, text) => { let s = '['; each(items, (x, i) => { s += (i ? ',' : '') + text(x) }); return s + ']' }
+  const number = (n) => '' + n
+  const quoted = (text) => stringify('' + text)
+  const codeFor = ({ apart, name, url, load, open }) => {
+    const ints = intsFor(apart)
+    return '(' + SOURCE + ')({farbling:' +
+      (farbling ? '{token:' + list(tokenFor(apart), number) + ',exceptions:' + list(farbling.exceptions, quoted) + ',reduceLanguage:' + !!farbling.reduceLanguage + '}' : 'null') +
+      ',gpc:' + !!gpc + ',forceEnglish:' + !!forceEnglish + ',word:' + (WORD && !apart ? quoted(WORD) : 'null') + ',hook:null,worker:{pending:' + (name ? quoted(name) : 'null') +
+      ',url:' + (url ? quoted(url) : 'null') + ',load:' + !!load + ',open:' + !!open + ',ff:' + !!ff + ',ints:' + (ints ? list(ints, number) : 'null') + '}});\n'
+  }
+
+  // Can a script from a blob: worker of this page load others? Its CSP decides.
+  const compilers = newWeakMap()
+  function mayLoad (w) {
+    if (worker) return worker.open
+    const doc = w.document
+    try {
+      const meta = apply(querySelector, doc, ['meta[http-equiv="content-security-policy" i]'])
+      if (meta && /(script|default|worker|child)-src|trusted-types/i.test(apply(attribute, meta, ['content']) || '')) return false
+    } catch (_) {}
+    if (w === win && policy !== undefined) return policy
+    // Not told yet: a page that restricts its scripts nearly always forbids this too
+    try { construct(compilers.get(w) || Compile, ['']); return true } catch (_) { return false }
+  }
+
+  function workerCode (blob, url) {
+    if (blob) return blob
+    // Made somewhere else: in another worker or tab
+    const x = new XMLHttpRequest()
+    apply(xhrOpen, x, ['GET', url, false])
+    apply(xhrSend, x, [])
+    return read(responseOf, x)
+  }
+
+  // The address to give the browser instead, or null: leave it alone
+  function dressed (w, asked, module, shared, name) {
+    const base = worker ? worker.url || w.location.href : read(baseOf, w.document)
+    const url = read(hrefOf, new URL(asked, base))
+    const open = mayLoad(w)
+    if (startsWith(url, 'blob:')) {
+      const hash = apply(indexOf, url, ['#'])
+      const plain = hash < 0 ? url : apply(substring, url, [0, hash])
+      const blob = blobs.get(plain)
+      const code = workerCode(blob, plain)
+      const type = (blob && read(typeOf, blob)) || 'text/javascript'
+      const ours = codeFor({ apart: shared, name, url, open })
+      // Imports run before anything else in a module: ours has to be the first of them
+      if (module && open) { const first = join([ours + 'URL.revokeObjectURL(import.meta.url);'], 'text/javascript'); return join(['import ' + quoted(first) + ';\n', code], type) }
+      return join([ours, code], type)
+    }
+    if (startsWith(url, 'data:')) {
+      const comma = apply(indexOf, url, [','])
+      if (comma < 0) return null
+      const head = apply(substring, url, [0, comma])
+      const body = apply(substring, url, [comma + 1])
+      const ours = codeFor({ apart: true, name, url, open: false })
+      if (!contains(apply(toLowerCase, head, []), ';base64')) return head + ',' + escape(ours) + body
+      let padded = ours
+      while (padded.length % 3) padded += ' '
+      return head + ',' + base64(padded) + body
+    }
+    if (shared || ff || !open || !startsWith(url, 'http')) return null
+    if (!startsWith(url, origin + '/')) return null // the browser refuses it
+    const ours = codeFor({ apart: false, name, url, load: true, open })
+    if (module) { const first = join([ours + 'URL.revokeObjectURL(import.meta.url);'], 'text/javascript'); return join(['import ' + quoted(first) + ';\nimport ' + quoted(url) + ';'], 'text/javascript') }
+    return join([ours, 'importScripts(' + quoted(url) + ');'], 'text/javascript')
+  }
+
+  const { encodeURIComponent: escape, btoa: encode } = win
+  const base64 = (text) => apply(encode, win, [text])
+
+  function watchWorkers (w) {
+    if (!w.Worker && !w.SharedWorker) return
+    if (inPage) compilers.set(w, w.Function)
+    const isBlob = (x) => { try { read(typeOf, x); return true } catch (_) { return false } }
+    wrap(w.URL, 'createObjectURL', (t, self, args) => { if (WORD && args[0] === WORD) return WORD; const url = apply(t, self, args); if (isBlob(args[0])) blobs.set(url, args[0]); return url })
+    wrap(w.URL, 'revokeObjectURL', (t, self, args) => { const url = args.length ? '' + args[0] : ''; forgetBlob(url); return apply(t, self, args.length ? [url] : args) })
+
+    const start = (shared) => (t, args, target) => {
+      if (!args.length) return construct(t, args, target)
+      let asked = args[0]
+      let options = args[1]
+      let ours = null
+      let name = null
+      try {
+        asked = '' + asked
+        // read once: a page's object could answer differently the second time
+        if (options !== null && typeof options === 'object') {
+          const o = { __proto__: null }
+          each(['type', 'credentials', 'name', 'sameSiteCookies', 'extendedLifetime'], (k) => { const v = options[k]; if (v !== undefined) o[k] = v })
+          if (o.type !== undefined) o.type = '' + o.type
+          options = o
+        }
+        const module = !!options && options.type === 'module'
+        name = pending && !shared ? secret() : null
+        if (farbling || gpc || forceEnglish) {
+          const key = shared ? 'shared ' + asked : ''
+          ours = key && blobs.get(key)
+          if (!ours) { ours = dressed(w, asked, module, shared, name); if (key && ours) blobs.set(key, ours) }
+        }
+      } catch (_) { ours = null }
+      const make = (url) => construct(t, args.length > 1 ? [url, options] : [url], target)
+      if (!ours) return make(args[0])
+      let made
+      try { made = make(ours) } catch (e) {
+        // Trusted Types: the browser wants an address approved by one of the page's rules
+        if (!types) throw e
+        let rule
+        try { rule = apply(createPolicy, types, ['w' + secret(), { __proto__: null, createScriptURL: (x) => x }]) } catch (_) { return make(args[0]) }
+        made = make(rule.createScriptURL(ours))
+      } finally { if (!shared) try { apply(revokeObjectURL, URL, [ours]) } catch (_) {} }
+      if (name) put(waiting, { __proto__: null, made, name, apart: startsWith(ours, 'data:') })
+      return made
+    }
+    wrapClass(w, 'Worker', start(false))
+    wrapClass(w, 'SharedWorker', start(true))
+  }
+
+  // In a worker that should be at another address
+  function relocate (w, url, load) {
+    const at = new URL(url)
+    const values = { __proto__: null, toString: () => url }
+    each(['href', 'origin', 'protocol', 'host', 'hostname', 'port', 'pathname', 'search', 'hash'], (k) => { values[k] = at[k] })
+    let holder = w
+    while (holder && !descriptorOf(holder, 'location')) holder = getPrototypeOf(holder)
+    const there = standIn(w.location, values)
+    define(holder, 'location', () => there)
+    if (!load) return
+    const full = (x) => { if (typeof x !== 'string') return x; try { return read(hrefOf, new URL(x, url)) } catch (_) { return x } }
+    const nth = (n) => (args) => { const out = copyOf(args); if (n < out.length) out[n] = full(out[n]); return out }
+    wrap(w, 'fetch', (t, self, args) => apply(t, self, nth(0)(args)))
+    wrap(w, 'importScripts', (t, self, args) => { const out = []; each(args, (x) => put(out, full('' + x))); return apply(t, self, out) })
+    if (w.XMLHttpRequest) wrap(w.XMLHttpRequest.prototype, 'open', (t, self, args) => apply(t, self, nth(1)(args)))
+    each(['Request', 'EventSource', 'WebSocket'], (name) => wrapClass(w, name, (t, args, target) => construct(t, nth(0)(args), target)))
+  }
+
   // ---------------- one window ----------------
   let idle = false // nothing wanted on this site
   let windows = [] // protected before the settings were here
@@ -532,15 +755,17 @@ export function pageProtections (config) {
     if (farbling) try { farble(w) } catch (_) {}
     part = 'frames'
     watchInsertions(w)
+    watchWorkers(w)
     if (pending) put(windows, w)
     else finish(w)
   }
 
   // What can't be taken back, so it waits for the settings
   function finish (w) {
-    if (farbling && w.Navigator) try { delete w.Navigator.prototype.connection } catch (_) {} // Brave doesn't have it at all
+    const NP = navigatorOf(w)
+    if (farbling && NP) try { delete NP.connection } catch (_) {} // Brave doesn't have it at all
     if (gpc && w.navigator.globalPrivacyControl !== true) {
-      defineProperty(w.Navigator.prototype, 'globalPrivacyControl', { __proto__: null, get: () => true, configurable: true, enumerable: true })
+      defineProperty(NP, 'globalPrivacyControl', { __proto__: null, get: () => true, configurable: true, enumerable: true })
     }
     if (forceEnglish) try { english(w) } catch (_) {}
   }
@@ -555,7 +780,16 @@ export function pageProtections (config) {
       TOKEN = token
       halves(); INNER = keyed(0x36363636); OUTER = keyed(0x5c5c5c5c)
       farbledIntCache = newMap(); age++
+      useInts(c.ints)
     }
+    if (c.open !== undefined && c.open !== null) policy = c.open
+    // Workers from before: the same, under their secret names
+    each(waiting, (x) => {
+      try {
+        apply(post, x.made, [{ __proto__: null, [x.name]: { __proto__: null, farbling: farbling && { __proto__: null, token: tokenFor(x.apart), exceptions: farbling.exceptions, reduceLanguage: farbling.reduceLanguage }, gpc, forceEnglish, word: null, ints: intsFor(x.apart) } }])
+      } catch (_) {}
+    })
+    waiting.length = 0
     for (let i = changes.length - 1; i >= 0; i--) if (changes[i].part === 'frames' ? idle : !on(changes[i].part)) undo(changes[i])
     each(windows, (w) => { try { finish(w) } catch (_) {} })
     changes = windows = null
@@ -731,16 +965,11 @@ export function pageProtections (config) {
     }
 
     // ---------------- processor, memory, network, keyboard, battery ----------------
-    const NP = w.Navigator && w.Navigator.prototype
+    const NP = navigatorOf(w)
     if (NP) {
       if (on('hardware-concurrency')) define(NP, 'hardwareConcurrency', (real) => (real < 4 ? real : farbleInteger(1, 4, 0, real - 4)))
       if (on('device-memory')) {
-        define(NP, 'deviceMemory', (real) => {
-          const sizes = [2, 4, 8, 16, 32]
-          let top = sizes.length - 1
-          each(sizes, (s, i) => { if (s === real) top = i })
-          return top <= 1 ? 4 : sizes[farbleInteger(7, 1, 0, top - 1)]
-        })
+        define(NP, 'deviceMemory', (real) => memoryTop(real) <= 1 ? 4 : MEMORY[memoryStep(real) + 1])
       }
       if (on('keyboard')) define(NP, 'keyboard', () => null)
       if (on('') && pending) define(NP, 'connection', () => undefined) // finish() removes it
@@ -821,7 +1050,7 @@ export function pageProtections (config) {
     }
 
     // ---------------- screen (BlockScreenFingerprinting) ----------------
-    if (on('screen')) {
+    if (inPage && on('screen')) {
       const WP = getPrototypeOf(w)
       // Read now: the getters are about to be replaced
       const realGet = { __proto__: null }
@@ -877,7 +1106,29 @@ export function pageProtections (config) {
     }
   }
 
-  if (config) { install(win); return }
+  if (worker) {
+    // In Firefox a module's imports come with our code too: once is enough
+    try { if (WORD && win.URL.createObjectURL(WORD) === WORD) return } catch (_) {}
+    const early = pending
+    pending = false // this part is never taken back
+    if (worker.url) try { relocate(win, worker.url, worker.load) } catch (_) {}
+    pending = early
+    if (farbling) try { farble(win) } catch (_) {}
+    part = 'frames'
+    watchWorkers(win)
+    if (!pending) { finish(win); return }
+    put(windows, win)
+    const dataOf = getterOf(win.MessageEvent.prototype, 'data')
+    apply(listen, win, ['message', function told (event) {
+      const data = pending && read(dataOf, event)
+      const c = data && typeof data === 'object' ? descriptorOf(data, worker.pending) : null
+      if (!c) return
+      apply(stopImmediatePropagation, event, [])
+      settle(c.value)
+    }, true])
+    return
+  }
+  if (config) { policy = config.open; install(win); return }
   const detailOf = getterOf(win.CustomEvent.prototype, 'detail')
   const offered = (event) => {
     apply(stopImmediatePropagation, event, [])

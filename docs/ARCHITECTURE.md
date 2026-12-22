@@ -89,7 +89,7 @@ Firefox updates signed packages by itself, from `firefox/updates-<edition>.json`
 
 ## Cloudflare checks
 
-`shared/challenge.js`. Farbling from an extension can't reach workers, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`, answered from one of Cloudflare's own addresses. A reserved address, as some VPNs and local proxies give every site, counts too. The blank frames inside a check are left alone from their first moment.
+`shared/challenge.js`. Farbling from an extension can't reach every worker, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`, answered from one of Cloudflare's own addresses. A reserved address, as some VPNs and local proxies give every site, counts too. The blank frames inside a check are left alone from their first moment.
 
 ## Stand-ins (`$redirect`)
 
@@ -148,7 +148,9 @@ Neither can beat a page's first script, so fingerprint protection doesn't wait f
 - **WebGL:** `UNMASKED_VENDOR/RENDERER_WEBGL` → "Brave", one made-up extension, WebGL 2 limits lowered by one or not. `readPixels` is left alone, as in Brave.
 - **Screen:** `outerWidth/Height` near the tab's size, `screenX/Y` near 0, `screen` the smallest common size the window fits on, and pointer events to match.
 - **Other:** `hardwareConcurrency` farbled into `[4, real]`, `deviceMemory` into `[4, real]`, `navigator.languages` reduced, `enumerateDevices` shuffled after the first, one plugin renamed and two added, one voice added, WebGPU names emptied, `navigator.keyboard` null, `navigator.connection` removed, battery always full.
-- **Not reachable from an extension:** fonts, workers, CSS `device-width`, the WebSocket and EventSource limits.
+- **Workers:** no content script runs in them, so `watchWorkers()` in `shared/farbling.js` puts the same function in front of a page's worker. Code from `blob:` and `data:` is put together with it. A worker from a file is started by a `blob:` of ours that loads the file, and `relocate()` gives it its address back. That only happens where the page's CSP lets it work (`letsBlobWorkersLoad()`). In Firefox the background adds the function to the file itself (`background/workers.js`). Workers that start before the settings are here get them later in a message under a secret name. `data:` and shared workers get a token derived from the site's, because they can show their own source or live longer.
+- **Workers not covered:** service workers, pages that require Trusted Types, and in Chromium shared workers from a file and files on pages with a strict CSP.
+- **Not reachable from an extension:** fonts, CSS `device-width`, the WebSocket and EventSource limits.
 - **Not copied:** Brave multiplies an `AudioBuffer`'s samples again on every `getChannelData()`. Here it happens once.
 - **Frames:** every frame and window of the same site is farbled before the page can read from it, however it's reached, including blank, `blob:`, `data:` and SVG documents.
 

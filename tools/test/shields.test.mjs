@@ -19,7 +19,8 @@ const { convertFilterLine, convertFilterList } = await imp('background/abp-to-dn
 const { settingsRules, withinLimits, LOCAL_HTTP } = await imp('background/dnr.js')
 const { cookieRules, scriptRules } = await imp('background/controls.js')
 const { preprocess, evalCondition, looksLikeList, validSubscriptionUrl } = await imp('background/lists.js')
-const { addNonce } = await imp('background/csp.js')
+const { addNonce, letsBlobWorkersLoad } = await imp('background/csp.js')
+const { withProtection } = await imp('background/workers.js')
 const { pickerFilter, allowed } = await imp('background/messages.js')
 const { settings, listsDue } = await imp('background/settings.js')
 const { cleanUrl, compileCleanRules } = await imp('background/menus.js')
@@ -130,6 +131,18 @@ assert.equal(csp("script-src 'self' 'unsafe-inline'"), null)
 assert.equal(csp("script-src 'nonce-x' 'unsafe-inline'"), "script-src 'nonce-x' 'unsafe-inline' 'nonce-N'")
 assert.equal(csp('img-src *'), null)
 ok('CSP nonce: only where needed, nothing else loosened')
+
+// --- workers: only started from a blob: where the page's CSP lets that work
+const lets = (...values) => letsBlobWorkersLoad(values.map((value) => ({ name: 'content-security-policy', value })))
+assert.deepEqual([lets(), lets("img-src 'self'; frame-ancestors 'none'"), lets("script-src 'self' blob:"), lets("script-src https: blob:; worker-src blob:")], [true, true, true, true])
+assert.deepEqual([
+  lets("script-src 'self'"), lets("default-src 'self' 'unsafe-eval'"), lets("worker-src 'self'"), lets("script-src 'self'; worker-src blob:"), lets("script-src 'self' blob: 'strict-dynamic'"),
+  lets("require-trusted-types-for 'script'"), lets('sandbox allow-scripts'), lets("script-src 'self' blob:", "default-src 'self'"), lets("script-src 'self' blob:, worker-src 'none'"), lets("script-src 'self' blob:; script-src-elem 'self'")
+], Array(10).fill(false))
+assert.equal(withProtection('postMessage(1); import("./x.js")', 'ours;', false), 'ours;')
+assert.match(withProtection("'use strict'; import { a } from './a.js'", 'ours;', false), /^import "data:text\/javascript,ours%3B";/)
+assert.equal(withProtection("import './a.js'", 'ours;', true), 'ours;')
+ok('workers: a CSP that forbids ours leaves them to the page, and ours comes before imports')
 
 // --- backup, picker, messages, clean links
 await settings.importData({ app: 'brave-shields-full-engine', format: 1, global: { gpc: 'no', webrtc: true, evil: 1, subscriptions: [{ url: 'http://x/' }, { url: 'https://x.com/l.txt' }] }, defaults: { adblock: 'nope' }, sites: { 'a.com': { shields: false, x: 1 }, 'bad host': { shields: false } } })

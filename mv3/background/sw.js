@@ -31,6 +31,7 @@ import { googleCss } from '../shared/google.js'
 import { safeActions, safeSelectors, loadsSomething } from '../shared/safe-css.js'
 import { isValidDnrDomain } from './abp-to-dnr.js'
 import { xCss, xResources } from '../shared/x.js'
+import { letsBlobWorkersLoad } from './csp.js'
 import { Challenges, CHALLENGE_CONFIG, nativeAcceptLanguage } from '../shared/challenge.js'
 
 // ---------------------------------------------------------------- state ---
@@ -326,6 +327,11 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
   }
 }
 
+// frame -> can its blob: workers load scripts? (its CSP)
+const workersOpen = new Map()
+chrome.webRequest.onHeadersReceived.addListener((d) => { if (d.tabId >= 0) workersOpen.set(`${d.tabId}:${d.frameId}`, letsBlobWorkersLoad(d.responseHeaders)) },
+  { urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders'])
+
 // tab: known when a frame asked itself
 async function frameConfig (tabId, frameId, frameUrl, origin, tab) {
   const page = pageOf({ frameId, url: frameUrl, origin, tabUrl: isWeb(tab?.url) ? tab.url : tabs.get(tabId)?.url })
@@ -353,6 +359,7 @@ async function frameConfig (tabId, frameId, frameUrl, origin, tab) {
     word,
     hook,
     skipMainWorldProtections: true, // see runInPage()
+    open: isWeb(frameUrl) ? workersOpen.get(`${tabId}:${frameId}`) : undefined,
     skipTwitchVaft: true, // MV3 injects twitch/vaft.js directly via registered MAIN-world content script
     twitchAdblock: twitch,
     twitchOverlay,
@@ -409,6 +416,7 @@ chrome.tabs.onRemoved.addListener(async (tabId) => {
   tabs.forget(tabId)
   challenges.forget(tabId)
   upgraded.delete(tabId)
+  for (const k of workersOpen.keys()) if (k.startsWith(tabId + ':')) workersOpen.delete(k)
 })
 forget.listen(etld1, ensureReady)
 

@@ -61,6 +61,7 @@ function handler (scheme) {
       return
     }
     if (u.pathname.endsWith('.zip')) return send('application/zip', RELEASE.body)
+    if (u.pathname === '/worker.js') return send('text/javascript', `fetch('answer.json').then((r) => r.text()).then((answer) => postMessage({ ...${LOOK}, place: location.href, answer }))`)
     if (u.pathname.endsWith('.js')) return send('text/javascript', `window.loaded=(window.loaded||[]);loaded.push(${JSON.stringify(host + u.pathname)})`)
     if (u.pathname === '/setcookie') return send('text/html', page('c'), { 'set-cookie': ['plain=1; SameSite=None; Secure; Path=/', 'chips=1; SameSite=None; Secure; Path=/; Partitioned'] })
     if (u.pathname === '/font.woff2') return send('font/woff2', 'x')
@@ -92,6 +93,12 @@ function handler (scheme) {
     if (u.pathname === '/zoomed') return send('text/html', page('<div class="promo-box" style="height:100px;width:200px;margin:40px 60px">ad</div><div style="height:3000px">', `<style>html{${u.searchParams.get('css')}}</style>`).replace('<!doctype html>', '<!doctype html><html dir="rtl">'))
     // Reads in the very first script, and in one of a data: frame, faster than any settings arrive
     if (u.pathname === '/first') return send('text/html', page(`<script>window.first = (${FARBLED})(window); addEventListener('message', (e) => { window.frame = e.data }); document.write('<iframe src="data:text/html,' + encodeURIComponent('<script>parent.postMessage((' + ${JSON.stringify(FARBLED)} + ')(window), "*")<' + '/script>') + '"></iframe>')</script>`))
+    if (u.pathname === '/workers') return send('text/html', page(`<script>window.told = {}; window.look = () => ${LOOK}
+      const blob = (code) => URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); const now = ${JSON.stringify(`postMessage(${LOOK})`)}
+      const start = (name, url, options) => { new Worker(url, options).onmessage = (e) => { told[name] = e.data } }
+      start('atOnce', blob(now)); setTimeout(() => { start('blob', blob(now)); start('module', blob(now), { type: 'module' }); start('data', 'data:text/javascript,' + encodeURIComponent(now))
+      start('file', '/worker.js?a=1'); start('fileModule', '/worker.js', { type: 'module' }) }, 500)</script>`))
+    if (u.pathname === '/answer.json') return send('application/json', 'ok')
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
       const [ai, all, ask, dir] = { ar: ['\u0648\u0636\u0639 AI', '\u0627\u0644\u0643\u0644', '\u0623\u0633\u0626\u0644\u0629 \u0623\u062e\u0631\u0649', 'rtl'], ja: ['AI \u30e2\u30fc\u30c9', '\u3059\u3079\u3066', '\u95a2\u9023\u3059\u308b\u8cea\u554f', 'ltr'] }[u.searchParams.get('hl')] || ['AI Mode', 'All', 'People also ask', 'ltr']
@@ -114,6 +121,15 @@ function handler (scheme) {
     send('text/html', page('ok'))
   }
 }
+// What a page and its workers can both see. Helium has canvas noise of its own.
+const LOOK = `(() => {
+  const c = new OffscreenCanvas(200, 200); const x = c.getContext('2d'); x.fillStyle = 'rgb(100,120,140)'; x.fillRect(0, 0, 200, 200)
+  const d = x.getImageData(0, 0, 200, 200).data; let noise = false; for (let i = 4; i < d.length; i++) if (d[i] !== d[i % 4]) noise = true
+  const g = new OffscreenCanvas(9, 9).getContext('webgl'); if (g) g.getExtension('WEBGL_debug_renderer_info')
+  return { cores: navigator.hardwareConcurrency, languages: navigator.languages.join(), gpc: navigator.globalPrivacyControl === true, connection: 'connection' in navigator, gpu: g ? g.getParameter(37446) : null, noise }
+})()`
+// Is the page's processor count the browser's own?
+const NATIVE = "/hardwareConcurrency/.test(Function.prototype.toString.call(Object.getOwnPropertyDescriptor(Navigator.prototype, 'hardwareConcurrency').get))"
 let FP_PATH = '/x.js' // a first-party path Brave's default lists match
 
 execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '2', '-subj', '/CN=shields-e2e', '-keyout', path.join(tmp, 'k.pem'), '-out', path.join(tmp, 'c.pem')], { stdio: 'ignore', env: { ...process.env, MSYS_NO_PATHCONV: '1' } })
@@ -395,10 +411,24 @@ try {
   await until(() => p.run('window.frame !== undefined'), 5000)
   const first = await p.run('[window.first, window.frame]')
   check('a page\'s first script is too late to read real values, in a data: frame too', first[0] === true && first[1] === true, first)
+  // Workers: the same values as the page, from a blob, a file and a module, at once and later
+  await p.close(); p = await open('https://news.example/workers')
+  await until(() => p.run('Object.keys(window.told).length === 6'), 8000)
+  const w = await p.run('({ page: window.look(), told: window.told })')
+  const kinds = ['blob', 'module', 'data', 'file', 'fileModule']
+  // before the settings arrive: made-up values, like the page's own first script
+  // (navigator.connection only goes once the settings are here, for both)
+  check('a worker started at once gets no real graphics card, languages or canvas', w.told.atOnce?.gpu === w.page.gpu && w.told.atOnce.noise && w.told.atOnce.languages === w.page.languages, w.told.atOnce)
+  check('workers see what the page sees', kinds.every((k) => w.told[k] && ['cores', 'languages', 'gpc', 'connection', 'gpu'].every((v) => w.told[k][v] === w.page[v]) && w.told[k].noise), w)
+  check('... and a file still knows where it is', w.told.file?.place === 'https://news.example/worker.js?a=1' && w.told.file.answer === 'ok', w.told.file)
   await p.close(); p = await open('https://web.whatsapp.com/')
-  check("sites on Brave's exception list get the real value", await p.run('navigator.hardwareConcurrency') === await p.run(`new Promise((r) => { new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.hardwareConcurrency)']))).onmessage = (e) => r(e.data) })`), [await p.run('navigator.hardwareConcurrency'), os.cpus().length])
+  check("sites on Brave's exception list get the real value", await p.run(NATIVE), [await p.run('navigator.hardwareConcurrency'), os.cpus().length])
   await p.close(); await site('news.example', { fingerprinting: 'off' }); p = await open('https://news.example/')
-  check('fingerprint protection off: the real values', await p.run('navigator.hardwareConcurrency') === await p.run(`new Promise((r) => { new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.hardwareConcurrency)']))).onmessage = (e) => r(e.data) })`) && await p.run(`!(${FARBLED})(window)`))
+  check('fingerprint protection off: the real values', await p.run(NATIVE) && await p.run(`!(${FARBLED})(window)`))
+  await p.close(); p = await open('https://news.example/workers')
+  await until(() => p.run('Object.keys(window.told).length === 6'), 8000); await sleep(1000)
+  const real = await p.run('({ page: window.look(), told: window.told })')
+  check('... in workers too', ['blob', 'module', 'file'].every((k) => real.told[k]?.cores === real.page.cores && real.told[k].gpu === real.page.gpu && real.page.gpu !== 'Brave'), real)
   await p.close(); await reset()
 
   // ---- optional switches

@@ -2,6 +2,26 @@
 // inline script (scriptlets, farbling) can run. Nothing else is loosened: the
 // nonce is random per page load. Returns new headers, or null if none needed it.
 
+// Would a blob: worker of this page work, and could it load the site's own scripts?
+// true or false. See watchWorkers() in shared/farbling.js.
+export function letsBlobWorkersLoad (headers) {
+  const policies = (headers || []).filter((h) => h.name.toLowerCase() === 'content-security-policy').flatMap((h) => (h.value || '').split(','))
+  return policies.every((policy) => {
+    const dirs = new Map()
+    for (const d of policy.split(';')) {
+      const [name, ...values] = d.trim().toLowerCase().split(/\s+/)
+      if (name && !dirs.has(name)) dirs.set(name, values)
+    }
+    if (dirs.has('require-trusted-types-for') || dirs.has('sandbox')) return false
+    const first = (...names) => dirs.get(names.find((n) => dirs.has(n)))
+    const workers = first('worker-src', 'child-src', 'script-src', 'default-src')
+    const scripts = first('script-src-elem', 'script-src', 'default-src')
+    const main = first('script-src', 'default-src')
+    const allows = (list) => !list || (list.includes('blob:') && ["'self'", '*', 'https:'].some((v) => list.includes(v)) && !list.includes("'strict-dynamic'"))
+    return (!workers || workers.includes('blob:')) && allows(scripts) && allows(main)
+  })
+}
+
 function patchPolicy (policy, nonce, hash) {
   const dirs = policy.split(';').map((d) => d.trim()).filter(Boolean)
   const find = (n) => dirs.findIndex((d) => d.split(/\s+/)[0].toLowerCase() === n)
