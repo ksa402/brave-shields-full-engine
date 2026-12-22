@@ -33,8 +33,16 @@ async function chooseFolder () {
   return dir
 }
 
+// The update runs in this page: leaving it would stop the update half way
+const stay = (e) => e.preventDefault()
+function busy (on) {
+  for (const id of ['installUpdate', 'setupUpdate', 'checkUpdate', 'language']) $(id).disabled = on
+  if (on) addEventListener('beforeunload', stay)
+  else removeEventListener('beforeunload', stay)
+}
+
 async function update () {
-  $('installUpdate').disabled = $('setupUpdate').disabled = true
+  busy(true)
   try {
     // Permission first: it needs the click, which a download would outlive
     let dir = folder
@@ -49,10 +57,11 @@ async function update () {
     await install(dir, files, (n, all) => say(`${t('updateInstalling')} ${n}/${all}`))
     await chrome.storage.local.set({ updatedTo: state.release.version })
     say(t('updateReloading'))
+    removeEventListener('beforeunload', stay)
     chrome.runtime.reload()
   } catch (e) {
     say(e.name === 'AbortError' ? '' : `${t('updateFailed')}: ${e.message}`)
-  } finally { $('installUpdate').disabled = $('setupUpdate').disabled = false }
+  } finally { busy(false) }
 }
 
 $('checkUpdate').addEventListener('click', async () => {

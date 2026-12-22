@@ -3,7 +3,18 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [0.9.2] - 2026-12-22
+## [0.9.3] - 2026-12-22
+
+### Fixed
+- Chromium: a one-click update that was interrupted, for example by changing the language meanwhile, left half of the old version and half of the new one. Now the new files take over together, and the old ones return if anything fails. The version you have now does the updating, so leave the settings page open until this one is installed. If an update broke your copy, unzip this version over its folder and reload the extension.
+- Running the extension straight from the source folder stopped half way through its start. The downloads weren't affected.
+
+### Removed
+- The change in 0.9.2 for Chrome's `_metadata` error, because Microsoft Defender mistook it for malware. If the error appears after an update, restart Chrome. ([#1](https://github.com/ksa402/brave-shields-full-engine/issues/1))
+
+## [0.9.2] - 2026-12-22 [YANKED]
+
+Withdrawn: Microsoft Defender mistakes one of its files for malware and removes it, and the extension doesn't start without it.
 
 ### Fixed
 - Chrome: updating from the settings page could end with "Cannot load extension with file or directory name _metadata" until Chrome was restarted. It happened when another program, such as Finder on a Mac, had left a file in the folder where Chrome keeps its compiled rules. The version you have now does the updating, so the message can appear one last time. ([#1](https://github.com/ksa402/brave-shields-full-engine/issues/1))
@@ -290,6 +301,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.9.3]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.3
 [0.9.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.2
 [0.9.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.0

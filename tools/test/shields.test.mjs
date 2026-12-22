@@ -358,18 +358,37 @@ for (const at of ['https://evil.example/releases/tag/v9.0.0', gh + 'tag/v9.0.0/x
 globalThis.fetch = realFetch
 // a folder in memory, with the File System Access methods the updater uses
 const writes = []
-const folderOf = (tree, at = '') => ({
-  removeEntry: async (n) => { if (!(n in tree)) throw new Error('no entry'); delete tree[n] },
-  getDirectoryHandle: async (n, o) => { if (!tree[n]) { if (!o?.create) throw new Error('no dir'); tree[n] = {} } return folderOf(tree[n], at + n + '/') },
-  getFileHandle: async (n, o) => { if (!(n in tree)) { if (!o?.create) throw new Error('no file'); tree[n] = new Uint8Array() } return { getFile: async () => new Blob([tree[n]]), createWritable: async () => { let d; return { write: async (x) => { d = x }, close: async () => { tree[n] = d; writes.push(at + n) } } } } }
+const folderOf = (tree, hook = {}, at = '') => ({
+  getDirectoryHandle: async (n, o) => { if (!tree[n]) { if (!o?.create) throw new Error('no dir'); tree[n] = {} } return folderOf(tree[n], hook, at + n + '/') },
+  getFileHandle: async (n, o) => {
+    if (!(n in tree)) { if (!o?.create) throw new Error('no file'); tree[n] = new Uint8Array() }
+    return {
+      getFile: async () => { if (!(n in tree)) throw new Error('gone'); return new Blob([tree[n]]) },
+      createWritable: async () => { let d; return { write: async (x) => { await hook.write?.(at + n); d = x }, abort: async () => {}, close: async () => { await hook.close?.(at + n); tree[n] = d; writes.push(at + n); hook.closed?.(tree, n) } } }
+    }
+  }
 })
 const enc = (x) => new TextEncoder().encode(x)
-const disk = { _metadata: { '.DS_Store': enc('x') }, 'manifest.json': enc('{"version":"0.5.0"}'), a: { 'b.txt': enc('hi') }, 'old.js': enc('1') }
-await U.install(folderOf(disk), await U.unzip(zip(good)))
+const oldDisk = () => ({ 'manifest.json': enc('{"version":"0.5.0"}'), a: { 'b.txt': enc('hi') }, shared: { 'package.js': enc('old') }, 'old.js': enc('1') })
+const newFiles = await U.unzip(zip(good))
+const disk = oldDisk()
+await U.install(folderOf(disk), newFiles)
 assert.deepEqual(writes, ['shared/package.js', 'manifest.json'])
-assert.ok(!('_metadata' in disk) && 'old.js' in disk)
-await U.install(folderOf(disk), await U.unzip(zip(good))) // no _metadata: Helium, Firefox
-ok('updates: verified by checksum, right package, only changed files, manifest last')
+assert.deepEqual(Buffer.from(disk['manifest.json']), Buffer.from(newFiles.get('manifest.json')))
+// whatever stops it, the old version is still whole
+const once = (name, what) => { let n = 0; return (x) => { if (x === name && !n++) throw new Error(what) } }
+let quarantined = 0
+for (const [hook, why] of [
+  [{ write: once('manifest.json', 'disk full') }, /disk full/],
+  [{ close: once('shared/package.js', 'blocked') }, /blocked/],
+  [{ close: once('manifest.json', 'blocked') }, /blocked/],
+  [{ closed: (tree, n) => { if (n === 'package.js' && !quarantined++) delete tree[n] } }, /antivirus/]
+]) {
+  const d = oldDisk()
+  await assert.rejects(U.install(folderOf(d, hook), newFiles), why)
+  assert.deepEqual(d, oldDisk())
+}
+ok('updates: verified by checksum, right package, only changed files, all or nothing')
 
 // --- reports
 const { cleanAddress, reportUrl, browserName } = await imp('popup/report.js')

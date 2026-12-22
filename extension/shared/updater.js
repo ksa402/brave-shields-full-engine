@@ -130,32 +130,54 @@ export async function isOwnFolder (dir) {
 
 const same = (a, b) => a.length === b.length && a.every((v, i) => v === b[i])
 
-// Replaces the files that differ. manifest.json goes last: until then a reload
-// still finds the old version number and the update is offered again.
+const read = async (dir, name) => new Uint8Array(await (await (await fileHandle(dir, name, false)).getFile()).arrayBuffer())
+
+// Replaces the files that differ. A half-replaced extension doesn't start, so:
+// 1. everything new is written next to the old files, which stay as they are.
+//    Closing the page here changes nothing.
+// 2. the new files take over all at once. manifest.json goes last: until then a
+//    reload still finds the old version number and the update is offered again.
+// 3. they are read back, since an antivirus can remove one. If anything failed,
+//    the old files return.
 export async function install (dir, files, onProgress = () => {}) {
+  const old = new Map()
   const changed = []
   await Promise.all([...files].map(async ([name, data]) => {
-    try {
-      const old = new Uint8Array(await (await (await fileHandle(dir, name, false)).getFile()).arrayBuffer())
-      if (same(old, data)) return
-    } catch {}
+    const before = await read(dir, name).catch(() => null)
+    if (before && same(before, data)) return
+    old.set(name, before)
     if (name !== 'manifest.json') changed.push(name)
   }))
-  let done = 0
-  const queue = [...changed]
-  const worker = async () => {
-    for (let name; (name = queue.shift());) {
-      await write(dir, name, files.get(name))
-      onProgress(++done, changed.length)
+  changed.push('manifest.json')
+  const staged = new Map()
+  try {
+    let done = 0
+    const queue = [...changed]
+    const worker = async () => {
+      for (let name; (name = queue.shift());) {
+        const w = await (await fileHandle(dir, name, true)).createWritable()
+        staged.set(name, w)
+        await w.write(files.get(name))
+        onProgress(++done, changed.length)
+      }
     }
+    await Promise.all(Array.from({ length: 6 }, worker))
+  } catch (e) {
+    await Promise.allSettled([...staged.values()].map((w) => w.abort()))
+    throw e
   }
-  await Promise.all(Array.from({ length: 6 }, worker))
-  await write(dir, 'manifest.json', files.get('manifest.json'))
-  // Chrome keeps its compiled rules in _metadata and clears them on a reload, but
-  // refuses the whole extension if anything else is in there, such as Finder's
-  // .DS_Store. It makes the folder again by itself.
-  await dir.removeEntry('_metadata', { recursive: true }).catch(() => {})
-  return changed.length + 1
+  try {
+    const closed = await Promise.allSettled(changed.slice(0, -1).map((name) => staged.get(name).close()))
+    const failed = closed.find((r) => r.status === 'rejected')
+    if (failed) throw failed.reason
+    await staged.get('manifest.json').close()
+    for (const name of changed) if (!same(await read(dir, name).catch(() => []), files.get(name))) throw new Error(`${name} was blocked or removed, maybe by an antivirus`)
+  } catch (e) {
+    await Promise.allSettled([...staged.values()].map((w) => w.abort()))
+    await Promise.allSettled([...old].filter(([, data]) => data).map(([name, data]) => write(dir, name, data)))
+    throw e
+  }
+  return changed.length
 }
 
 // The chosen folder is remembered (directory handles can live in IndexedDB)

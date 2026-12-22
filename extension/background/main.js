@@ -22,6 +22,7 @@ import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
 import { forget } from './forget.js'
 import { standIns } from './standins.js'
+import { PACKAGE } from '../shared/package.js'
 import { createMenus, onMenu, startPicker } from './menus.js'
 import { loadText } from '../shared/lang.js'
 import { addNonce } from './csp.js'
@@ -516,7 +517,8 @@ standIns.listen()
 ;(async () => {
   await settings.load()
   await engine.init()
-  standIns.load(...await Promise.all(['data/resources.json', 'data/standins.json'].map(async (f) => (await fetch(chrome.runtime.getURL(f))).json())))
+  // the build makes these files: without them the engine's data: addresses are used
+  if (PACKAGE !== 'source') standIns.load(...await Promise.all(['data/resources.json', 'data/standins.json'].map(async (f) => (await fetch(chrome.runtime.getURL(f))).json())))
   loaded()
   forget.start()
   await loadData()
