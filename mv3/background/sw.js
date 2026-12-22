@@ -14,9 +14,10 @@ import { engine } from './engine.js'
 import { settings } from './settings.js'
 import { Debouncer } from './debounce.js'
 import { PatternSet, toURL } from './urlpattern.js'
-import { PopupBlocker } from './popups.js'
+import { PopupBlocker, slowPattern } from './popups.js'
+import { Tabs, pageOf, shownUrl, mayUseHttp, authority, isWeb, originOf, hostOf, newStats } from './frames.js'
+import { Tokens } from './tokens.js'
 import { DnrManager, isBlockingId } from './dnr.js'
-import { pageProtections } from '../shared/farbling.js'
 import { applyControls } from './controls.js'
 import { dailyCheck, afterUpdate } from './updates.js'
 import { handleShared, allowed } from './messages.js'
@@ -27,15 +28,14 @@ import { SCRIPTLETS } from './scriptlets.js'
 import { scriptletCalls } from './scriptlet-calls.js'
 import { shouldBlockTwitchAds, TWITCH_SDA_CSS } from '../shared/twitch.js'
 import { googleCss } from '../shared/google.js'
-import { safeActions } from '../shared/safe-css.js'
+import { safeActions, safeSelectors, loadsSomething } from '../shared/safe-css.js'
 import { isValidDnrDomain } from './abp-to-dnr.js'
 import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG, nativeAcceptLanguage } from '../shared/challenge.js'
 
 // ---------------------------------------------------------------- state ---
-const tabs = new Map() //            tabId -> { url, host, site, stats, blocked: [] }
 const upgraded = new Map() //        tabId -> { httpUrl, httpsUrl, mode }
-const httpAllowed = new Set() //     hosts allowed over HTTP this session
+const httpAllowed = new Map() //     host[:port] that may use HTTP this session, see mayUseHttp()
 const proceedAllowed = new Set() //  hosts the user chose to visit despite domain block
 let debouncer = null
 let webcompat = []
@@ -44,17 +44,9 @@ let readyPromise = null
 
 const dnr = new DnrManager({ settings, engine })
 
-function tabState (tabId) {
-  let t = tabs.get(tabId)
-  if (!t) {
-    t = { url: '', host: '', site: '', stats: newStats(), blocked: [] }
-    tabs.set(tabId, t)
-  }
-  return t
-}
-function newStats () { return { ads: 0, popups: 0, scripts: 0, fingerprinting: 0, httpsUpgrades: 0, redirects: 0 } }
-function hostOf (url) { try { return new URL(url).hostname } catch { return '' } }
 const etld1 = (url) => engine.etld1(url)
+const tabs = new Tabs(etld1)
+const tabState = (tabId) => tabs.state(tabId)
 const sameSite = (a, b) => engine.sameSite(a, b)
 
 function isLocalHost (host) {
@@ -65,33 +57,16 @@ function isLocalHost (host) {
 // ------------------------------------------------------ session state ---
 // Persisted in chrome.storage.session so farbling tokens and session allowances
 // remain stable across MV3 service worker restarts, and reset on browser close.
-let hmacKey = null
-const tokenCache = new Map()
-async function getSessionKey () {
-  const stored = await chrome.storage.session.get('sessionKey')
-  if (Array.isArray(stored.sessionKey) && stored.sessionKey.length === 32) {
-    return new Uint8Array(stored.sessionKey)
-  }
-  const fresh = crypto.getRandomValues(new Uint8Array(32))
-  await chrome.storage.session.set({ sessionKey: [...fresh] })
-  return fresh
-}
-
-async function farblingToken (site) {
-  if (tokenCache.has(site)) return tokenCache.get(site)
-  if (!hmacKey) {
-    const raw = await getSessionKey()
-    hmacKey = await crypto.subtle.importKey('raw', raw, { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'])
-  }
-  const sig = new Uint8Array(await crypto.subtle.sign('HMAC', hmacKey, new TextEncoder().encode(site)))
-  const hex = [...sig.slice(0, 16)].map((b) => b.toString(16).padStart(2, '0')).join('')
-  tokenCache.set(site, hex)
-  return hex
-}
+const tokens = new Tokens({
+  load: async () => (await chrome.storage.session.get('tokens')).tokens,
+  save: (tokens) => chrome.storage.session.set({ tokens })
+})
+tabs.watch(tokens)
+forget.cleared = (site) => tokens.renew(site)
 
 async function loadSessionSets () {
   const s = await chrome.storage.session.get(['httpAllowed', 'proceedAllowed'])
-  for (const h of s.httpAllowed || []) httpAllowed.add(h)
+  for (const [h, by] of s.httpAllowed || []) httpAllowed.set(h, by)
   for (const h of s.proceedAllowed || []) proceedAllowed.add(h)
 }
 function saveSessionSets () {
@@ -127,11 +102,12 @@ function ensureReady () {
       await loadSessionSets()
       await loadChallengeHosts()
       await engine.init()
-      await dnr.init({ httpAllowed: () => httpAllowed })
+      await dnr.init({ httpAllowed: () => [...httpAllowed.keys()].filter((h) => mayUseHttp(httpAllowed, h, settings.forHost(h.replace(/:\d+$/, '')).https)) })
       await loadData()
       const all = await chrome.tabs.query({})
       for (const tab of all) {
         if (tab.url && /^https?:/.test(tab.url)) {
+          tabs.context(tab.id, tab)
           const t = tabState(tab.id)
           if (!t.url) Object.assign(t, { url: tab.url, host: hostOf(tab.url), site: etld1(tab.url) })
         }
@@ -183,7 +159,7 @@ async function loadChallengeHosts () {
   const rule = (await chrome.declarativeNetRequest.getSessionRules()).find((r) => r.id === CHALLENGE_RULE)
   for (const h of rule?.condition.requestDomains || []) challenges.hosts.add(h)
 }
-chrome.webRequest.onHeadersReceived.addListener((d) => { if (d.tabId >= 0) challenges.onResponse(d) }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame', 'sub_frame'] }, ['responseHeaders'])
+chrome.webRequest.onResponseStarted.addListener((d) => { if (d.tabId >= 0) challenges.onResponse(d) }, { urls: ['http://*/*', 'https://*/*'], types: ['main_frame'] }, ['responseHeaders'])
 
 // ------------------------------------------------- stats & badge ---
 const ICON_ON = { 16: 'icons/on-16.png', 32: 'icons/on-32.png' }
@@ -241,6 +217,14 @@ chrome.webNavigation.onCreatedNavigationTarget.addListener(async (d) => {
   popups.onCreated(d)
 })
 
+// Sends the tab somewhere else than its page wanted, still in that page's name: with
+// tabs.update() it would be the user's own doing, and the other site would get cookies
+// that are only for that (SameSite=Strict).
+async function goTo (tabId, url) {
+  const asPage = await chrome.scripting.executeScript({ target: { tabId }, injectImmediately: true, func: (u) => { location.href = u }, args: [url] }).then(() => true, () => false)
+  if (!asPage) chrome.tabs.update(tabId, { url }, () => void chrome.runtime.lastError)
+}
+
 chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
   if (d.frameId !== 0 || !/^https?:/.test(d.url)) return
   await ensureReady()
@@ -249,16 +233,13 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
   popups.onNavigate(tabId, url)
   const tabUnder = popups.checkTabUnder(tabId, url)
   if (tabUnder) {
-    chrome.tabs.update(tabId, { url: tabUnder.redirectUrl }, () => void chrome.runtime.lastError)
+    goTo(tabId, tabUnder.redirectUrl)
     return
   }
 
   const host = hostOf(url)
-  const t = tabState(tabId)
-  if (t.pendingUrl !== url) {
-    Object.assign(t, { url, host, site: etld1(url), stats: newStats(), blocked: [], pendingUrl: url })
-    scheduleBadge(tabId)
-  }
+  const { stats } = tabs.asked(tabId, url, d.timeStamp)
+  upgraded.delete(tabId) // of a navigation that this one replaces
 
   const s = settings.forHost(host)
   if (!s.shields) return
@@ -268,18 +249,18 @@ chrome.webNavigation.onBeforeNavigate.addListener(async (d) => {
   if (g.debounce && debouncer) {
     const dest = debouncer.debounce(url)
     if (dest && dest !== url) {
-      t.stats.redirects++
-      chrome.tabs.update(tabId, { url: dest }, () => void chrome.runtime.lastError)
+      stats.redirects++
+      goTo(tabId, dest)
       return
     }
   }
 
   // Track HTTPS upgrades so we can fall back or show the Strict interstitial on error
   if (s.https !== 'off' && url.startsWith('http://') && !isLocalHost(host) &&
-      !httpsExceptions.has(host) && !httpAllowed.has(host)) {
+      !httpsExceptions.has(host) && !mayUseHttp(httpAllowed, authority(url), s.https)) {
     const httpsUrl = 'https://' + url.slice(7)
     upgraded.set(tabId, { httpUrl: url, httpsUrl, mode: s.https })
-    t.stats.httpsUpgrades++
+    stats.httpsUpgrades++
   }
 
   // Domain blocking interstitial
@@ -302,7 +283,7 @@ chrome.webNavigation.onErrorOccurred.addListener(async (d) => {
   if (u.mode === 'strict') {
     chrome.tabs.update(d.tabId, { url: chrome.runtime.getURL('pages/https.html') + '?url=' + encodeURIComponent(u.httpUrl) }, () => void chrome.runtime.lastError)
   } else {
-    httpAllowed.add(hostOf(u.httpUrl))
+    httpAllowed.set(authority(u.httpUrl), 'auto')
     saveSessionSets()
     await dnr.syncSettings()
     chrome.tabs.update(d.tabId, { url: u.httpUrl }, () => void chrome.runtime.lastError)
@@ -315,6 +296,12 @@ chrome.webNavigation.onCompleted.addListener((d) => {
   if (u && d.url === u.httpsUrl) upgraded.delete(d.tabId)
 })
 
+// Later answers to "which rules are there for these classes and ids?"
+function hiddenClassIds (msg) {
+  const r = JSON.parse(engine.shields.hidden_class_id_selectors(msg.classes || [], msg.ids || [], msg.exceptions || []))
+  return { ...r, hide_selectors: safeSelectors(r.hide_selectors), force_hide_selectors: safeSelectors(r.force_hide_selectors) }
+}
+
 // ---------------------------------------- per-frame config & MAIN-world injection
 function cosmeticFor (frameUrl, topUrl, frameId, s) {
   if (s.adblock === 'off' || !engine.ready) return null
@@ -325,10 +312,10 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
   const crossOriginToTop = frameId !== 0 && (() => { try { return new URL(frameUrl).origin !== new URL(topUrl).origin } catch { return true } })()
   const script = res.injected_script || ''
   return {
-    hideSelectors: res.hide_selectors || [],
-    forceHideSelectors: res.force_hide_selectors || [],
+    hideSelectors: safeSelectors(res.hide_selectors),
+    forceHideSelectors: safeSelectors(res.force_hide_selectors),
     exceptions: res.exceptions || [],
-    proceduralActions: safeActions(res.procedural_actions),
+    proceduralActions: safeActions(res.procedural_actions, slowPattern),
     generichide: !!res.generichide,
     injectedScript: script.replace(/[{}\s]/g, '') ? script : '',
     hide1pContent: aggressive || crossOriginToTop || site === 'youtube.com',
@@ -339,16 +326,17 @@ function cosmeticFor (frameUrl, topUrl, frameId, s) {
   }
 }
 
-async function frameConfig (tabId, frameId, frameUrl, origin) {
-  const t = tabs.get(tabId)
-  const topUrl = (frameId === 0 ? frameUrl : t?.url) || frameUrl
-  if (!/^https?:/.test(topUrl)) return null
+// tab: known when a frame asked itself
+async function frameConfig (tabId, frameId, frameUrl, origin, tab) {
+  const page = pageOf({ frameId, url: frameUrl, origin, tabUrl: isWeb(tab?.url) ? tab.url : tabs.get(tabId)?.url })
+  if (!page) return null
+  const { top: topUrl, url } = page
   const s = settings.forHost(hostOf(topUrl))
   if (!s.shields) return { shields: false }
   if (challenges.covers(tabId, frameId, frameUrl, origin)) return { ...CHALLENGE_CONFIG }
-  const url = /^https?:/.test(frameUrl) ? frameUrl : topUrl
   const g = settings.global
   const exceptions = webcompatExceptions(topUrl)
+  const { token, word, hook } = await tokens.for(etld1(topUrl) || hostOf(topUrl), await tabs.context(tabId, tab))
   const twitch = shouldBlockTwitchAds(hostOf(url), s, g)
   const twitchOverlay = twitch ? await loadText().then(({ dir, t }) => ({
     dir,
@@ -359,9 +347,11 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
   }), () => null) : null
   return {
     shields: true,
-    gpc: g.gpc,
+    gpc: !!g.gpc,
     deAmp: g.deAmp,
-    forceEnglish: g.forceEnglish,
+    forceEnglish: !!g.forceEnglish,
+    word,
+    hook,
     skipMainWorldProtections: true, // see runInPage()
     skipTwitchVaft: true, // MV3 injects twitch/vaft.js directly via registered MAIN-world content script
     twitchAdblock: twitch,
@@ -369,22 +359,22 @@ async function frameConfig (tabId, frameId, frameUrl, origin) {
     pageCss: (twitch ? TWITCH_SDA_CSS : '') + (frameId === 0 ? googleCss(url, g) + xCss(url, s, g) : ''),
     farbling: s.fingerprinting === 'off' || exceptions.includes('all-fingerprinting')
       ? null
-      : { token: await farblingToken(etld1(topUrl) || hostOf(topUrl)), exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') && !challenges.keepsLanguage(url, topUrl) },
+      : { token, exceptions, reduceLanguage: g.reduceLanguage && !g.forceEnglish && !exceptions.includes('language') && !challenges.keepsLanguage(url, topUrl) },
     cosmetic: cosmeticFor(url, topUrl, frameId, s)
   }
 }
 
 chrome.webNavigation.onCommitted.addListener(async (d) => {
-  if (!/^https?:/.test(d.url)) return
   await ensureReady()
   if (d.frameId === 0) {
-    const t = tabState(d.tabId)
-    if (t.url !== d.url) Object.assign(t, { url: d.url, host: hostOf(d.url), site: etld1(d.url) })
-    t.pendingUrl = null
+    tabs.committed(d.tabId, d.url)
+    challenges.onCommitted(d.tabId, d.url)
+    upgraded.delete(d.tabId)
     scheduleBadge(d.tabId)
   }
+  if (!/^(https?|blob|data):/.test(d.url)) return // blank ones ask for themselves
 
-  const cfg = await frameConfig(d.tabId, d.frameId, d.url)
+  const cfg = await frameConfig(d.tabId, d.frameId, d.url, originOf(d.url))
   if (!cfg) return
   runInPage(d.tabId, d.frameId, d.documentId, cfg)
   chrome.scripting.executeScript({
@@ -410,18 +400,26 @@ function runInPage (tabId, frameId, documentId, cfg) {
     if (injected.size > 2000) injected.delete(injected.values().next().value)
   }
   const run = (func, args) => chrome.scripting.executeScript({ target: frameTarget(tabId, frameId, documentId), world: 'MAIN', injectImmediately: true, func, args }).catch(() => {})
-  if (cfg.farbling || cfg.gpc || cfg.forceEnglish) run(pageProtections, [{ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish }])
   if (cfg.twitchOverlay) run((o) => window.dispatchEvent(new CustomEvent('shields-twitch-i18n', { detail: o })), [cfg.twitchOverlay])
   for (const [key, calls] of scriptletCalls(script)) run(SCRIPTLETS[key], [calls, cfg.deAmp])
 }
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await ensureReady()
-  tabs.delete(tabId)
+  tabs.forget(tabId)
   challenges.forget(tabId)
   upgraded.delete(tabId)
 })
 forget.listen(etld1, ensureReady)
+
+// What the panel shows
+function tabReport (tabId, tab) {
+  const url = shownUrl(tab?.url)
+  const host = hostOf(url)
+  const t = tabs.get(tabId)
+  const { stats, blocked } = t && t.host === host ? t : { stats: newStats(), blocked: [] }
+  return { url, host, site: url && etld1(url), stats, blocked: blocked.slice(-200), settings: { ...settings.forHost(host), forget: forget.has(url) }, engine: engine.status }
+}
 
 // ---------------------------------------- messages
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
@@ -433,14 +431,14 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
     if (shared) { reply(await shared); return }
     switch (msg.type) {
       case 'frameConfig': {
-        const cfg = await frameConfig(tabId, sender.frameId, msg.url, sender.origin)
+        const cfg = await frameConfig(tabId, sender.frameId, sender.url, sender.origin, sender.tab)
         if (cfg) runInPage(tabId, sender.frameId, sender.documentId, cfg)
         reply(cfg)
         return
       }
       case 'hiddenClassIdSelectors': {
         if (!engine.ready) { reply(null); return }
-        reply(JSON.parse(engine.shields.hidden_class_id_selectors(msg.classes || [], msg.ids || [], msg.exceptions || [])))
+        reply(hiddenClassIds(msg))
         return
       }
       case 'userGesture':
@@ -448,9 +446,9 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply(true)
         return
       case 'injectStylesheet':
-        if (msg.css && tabId >= 0) {
+        if (typeof msg.css === 'string' && tabId >= 0 && sender.documentId && !loadsSomething(msg.css)) {
           chrome.scripting.insertCSS({
-            target: { tabId, frameIds: [sender.frameId] },
+            target: { tabId, documentIds: [sender.documentId] },
             css: msg.css,
             origin: 'USER'
           }).catch(() => {})
@@ -462,15 +460,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply(true)
         return
       case 'getTabState': {
-        let t = tabs.get(msg.tabId)
-        if (!t || !t.url) {
-          const tab = await chrome.tabs.get(msg.tabId).catch(() => null)
-          if (tab?.url && /^https?:/.test(tab.url)) {
-            t = Object.assign(tabState(tab.id), { url: tab.url, host: hostOf(tab.url), site: etld1(tab.url) })
-          }
-        }
-        t ||= { url: '', host: '', site: '', stats: newStats(), blocked: [] }
-        reply({ url: t.url, host: t.host, site: t.site, stats: t.stats, blocked: t.blocked.slice(-200), settings: { ...settings.forHost(t.host), forget: forget.has(t?.url || '') }, engine: engine.status })
+        reply(tabReport(msg.tabId, await chrome.tabs.get(msg.tabId).catch(() => null)))
         return
       }
       case 'startPicker':
@@ -489,7 +479,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         reply(true)
         return
       case 'allowHttp':
-        httpAllowed.add(hostOf(msg.url))
+        httpAllowed.set(authority(msg.url), 'user')
         saveSessionSets()
         await dnr.syncSettings()
         reply(true)

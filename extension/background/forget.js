@@ -15,6 +15,8 @@ import { isSignIn, looksLikeSignIn } from './popups.js'
 const KEY = 'forget'
 const ALARM = 'forget'
 export const GRACE = 30000
+const MAX_ORIGINS = 5000 // a site can make up any number of subdomains
+const BATCH = 500
 const SIGN_IN_LIMIT = 30 * 60000 // any address can look like a sign-in page
 
 const hostOf = (url) => { try { const u = new URL(url); return /^https?:$/.test(u.protocol) ? u.hostname : '' } catch { return '' } }
@@ -26,12 +28,12 @@ const browserEnv = {
   load: async () => (await chrome.storage.local.get(KEY))[KEY] || {},
   save: (v) => chrome.storage.local.set({ [KEY]: v }),
   wake: () => chrome.alarms.create(ALARM, { delayInMinutes: GRACE / 60000 }),
-  clear: (hosts) => new Promise((resolve) => {
+  clear: (origins) => new Promise((resolve) => {
     const done = () => { if (chrome.runtime.lastError) console.warn('Shields:', chrome.runtime.lastError.message); resolve() }
     if (FIREFOX) {
-      chrome.browsingData.remove({ hostnames: hosts }, { cookies: true, localStorage: true, indexedDB: true, serviceWorkers: true }, done)
+      chrome.browsingData.remove({ hostnames: [...new Set(origins.map(hostOf))] }, { cookies: true, localStorage: true, indexedDB: true, serviceWorkers: true }, done)
     } else {
-      chrome.browsingData.remove({ origins: hosts.flatMap((h) => [`https://${h}`, `http://${h}`]) },
+      chrome.browsingData.remove({ origins },
         { cookies: true, localStorage: true, indexedDB: true, cacheStorage: true, serviceWorkers: true, fileSystems: true }, done)
     }
   })
@@ -42,7 +44,8 @@ export class Forget {
     this.settings = config
     this.env = env
     this.etld1 = () => ''
-    this.pending = null // site -> { hosts: visited, away: tabs signing in somewhere }
+    this.cleared = () => {} // called with each site that was
+    this.pending = null // site -> { hosts: origins visited (older versions: host names), away: tabs signing in somewhere }
     this.left = new Map() // site -> when its last tab moved on
     this.queue = Promise.resolve()
   }
@@ -99,8 +102,9 @@ export class Forget {
   note (url) {
     if (!this.has(url)) return
     const p = (this.pending[this.siteOf(url)] ||= { hosts: [], away: [] })
-    const host = hostOf(url)
-    if (!p.hosts.includes(host) && p.hosts.length < 200) p.hosts.push(host)
+    // Browsers keep data per origin, and another port is another origin
+    const { origin } = new URL(url)
+    if (!p.hosts.includes(origin) && p.hosts.length < MAX_ORIGINS) p.hosts.push(origin)
   }
 
   visited (url) { return this.run(() => this.note(url)) }
@@ -134,7 +138,14 @@ export class Forget {
         if (open.has(site)) continue
         if (this.env.now() - (p.since || 0) < SIGN_IN_LIMIT && p.away.some((id) => tabs.some((t) => t.id === id && signingIn(t.url)))) continue
         if (this.env.now() - (this.left.get(site) || 0) < GRACE - 1000) { this.env.wake(); continue }
-        await this.env.clear([...new Set([site, `www.${site}`, ...p.hosts])])
+        const both = (host) => [`https://${host}`, `http://${host}`]
+        const origins = [...new Set([site, `www.${site}`, ...p.hosts].flatMap((o) => {
+          if (!o.includes('://')) return both(o)
+          const { port, hostname } = new URL(o)
+          return port ? [o] : both(hostname)
+        }))]
+        for (let i = 0; i < origins.length; i += BATCH) await this.env.clear(origins.slice(i, i + BATCH))
+        await this.cleared(site)
         delete this.pending[site]
         this.left.delete(site)
       }

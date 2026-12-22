@@ -83,6 +83,9 @@ class Settings {
   }
 
   async load () {
+    // Content scripts run beside the pages: keep them away from what is stored here
+    // (Firefox can't; nothing that decides what code runs is kept there)
+    chrome.storage.local.setAccessLevel?.({ accessLevel: 'TRUSTED_CONTEXTS' }, () => void chrome.runtime.lastError)
     const s = await chrome.storage.local.get(['global', 'defaults', 'sites'])
     this.global = { ...GLOBAL_DEFAULTS, ...(s.global || {}) }
     this.defaults = { ...SITE_DEFAULTS, ...(s.defaults || {}), forget: false }

@@ -3,6 +3,23 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [0.9.1] - 2026-12-22
+
+A security scan of the whole code. Update recommended.
+
+### Security
+- Fingerprint protection also covers frames and windows a page reaches in unusual ways, `blob:` and `data:` frames and SVG documents, and pages can no longer get around it by replacing the browser's own functions.
+- Fingerprint protection starts before a page's first script. A fast page could read the real values until the site's settings arrived.
+- Only Cloudflare's servers can make the extension stand back for a check, and only while the check is on screen. A site that itself uses Cloudflare might still imitate one on its own pages.
+- A tab always counts as the page it shows, never as one that was asked for and didn't arrive.
+- Private windows and Firefox containers get their own made-up values, and "forget me" gives a site new ones. It also clears data on other ports and on any number of subdomains.
+- An HTTP exception is for exactly one address and port. Strict mode only accepts exceptions you made yourself.
+- Filter lists can't load anything through CSS comments, use template scriptlets, or slow the browser down with a costly pattern. Downloads of lists stop at 30 MB and never pass through HTTP.
+- The updater keeps what it found where web pages' processes can't reach it.
+
+### Fixed
+- Chrome: exceptions that only cancel a stand-in no longer let the blocked tracker load.
+
 ## [0.9.0] - 2026-12-22
 
 Every protection was compared again with Brave's current source (`brave-core` @ `db4bd94`). Both editions, every package unless noted.
@@ -268,6 +285,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.9.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.1
 [0.9.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.0
 [0.8.16]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.16
 [0.8.15]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.8.15

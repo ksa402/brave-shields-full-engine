@@ -7,6 +7,8 @@ import { PatternSet, toURL } from './urlpattern.js'
 
 const ACTIONS = new Set(['redirect', 'base64,redirect', 'regex-path', 'regex-path-template'])
 const MAX_REGEX_LENGTH = 200
+// Brave's expressions run in linear time there, but not in JavaScript
+const MAX_PATH_LENGTH = 4096
 
 function naiveHostname (url) {
   let rest = url
@@ -66,7 +68,7 @@ export class Debouncer {
 
     let value = ''
     if (rule.action === 'regex-path' || rule.action === 'regex-path-template') {
-      if (rule.param.length > MAX_REGEX_LENGTH) return null
+      if (rule.param.length > MAX_REGEX_LENGTH || original.pathname.length > MAX_PATH_LENGTH) return null
       let re
       try { re = new RegExp(rule.param) } catch { return null }
       const m = re.exec(original.pathname)

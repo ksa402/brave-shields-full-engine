@@ -4,9 +4,7 @@
 //
 // Like URLPattern::MatchesURL, the path part is matched against path + query.
 
-function escapeRe (s) {
-  return s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')
-}
+import { globMatcher } from './glob.js'
 
 export function compilePattern (pattern) {
   if (pattern === '<all_urls>') return () => true
@@ -26,8 +24,8 @@ export function compilePattern (pattern) {
     const exact = host.toLowerCase().replace(/:\d+$/, '')
     hostOk = (h) => h === exact
   }
-  const pathRe = new RegExp('^' + path.split('*').map(escapeRe).join('.*') + '$', 's')
-  return (u) => schemeOk(u.protocol) && hostOk(u.hostname) && pathRe.test(u.pathname + u.search)
+  const pathOk = globMatcher(path, { start: true, end: true })
+  return (u) => schemeOk(u.protocol) && hostOk(u.hostname) && pathOk(u.pathname + u.search)
 }
 
 export class PatternSet {

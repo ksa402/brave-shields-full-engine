@@ -19,46 +19,79 @@
 // Plus tab-under detection: the page opens the real content in a new tab and
 // sends the current tab to an ad.
 
+import { globMatcher } from './glob.js'
+
 const GESTURE_WINDOW_MS = 1500
 const BROWSER_UI_WINDOW_MS = 60000 // a context menu can stay open for a while
 const TABUNDER_WINDOW_MS = 2500
 const CHAIN_WINDOW_MS = 10000 // how long a new tab's redirects are checked
 
 // ---------------------------------------------------------------- $popup ---
-// JavaScript's regular expressions can take forever on patterns like (a+)+, and
-// any list can bring one. For lists that don't come with Brave: refuses a group
-// that repeats without limit and itself repeats or has alternatives, and patterns
-// with too many choices to try, however they're written: (a|a){30}, or 30 groups.
-export function slowPattern (source) {
-  const groups = [{ loose: false, choices: 0 }]
-  let open = 0
+// JavaScript's regular expressions can take forever on patterns like (a+)+, and any
+// list can bring one. For lists that don't come with Brave: an estimate of how many
+// steps the worst address could take, as a power of two. Every part that can match in
+// several ways multiplies them.
+const TESTED_LENGTH = 1024 // of an address: what a popup rule looks for is near the start
+const MAX_COST = 26 // some 60 million steps, a fraction of a second
+const ANY_LENGTH = 8 // a repeat without limit, over addresses of that length
+export function patternCost (source) {
+  // a pattern can begin at every character unless it's tied to the start
+  const groups = [{ cost: 0, ways: 1, most: 0 }]
+  let anchored = source.startsWith('^')
   for (let i = 0; i < source.length; i++) {
     const c = source[i]
-    const group = groups.at(-1)
-    let closed = null
-    if (c === '\\') i++
-    else if (c === '[') { while (++i < source.length && source[i] !== ']') if (source[i] === '\\') i++ } else if (c === '(') { groups.push({ loose: false, choices: 0 }); continue } else if (c === '|') { group.loose = true; group.choices++; continue } else if (c === ')' && groups.length > 1) closed = groups.pop()
-    const repeat = /^(?:([*+?])|\{(\d*)(,?)(\d*)\})/.exec(source.slice(i + 1, i + 16))
-    const unlimited = repeat && (repeat[1] ? repeat[1] !== '?' : repeat[3] && !repeat[4])
-    const times = !repeat || repeat[1] ? 1 : Number(repeat[4] || repeat[2] || 1)
-    const outer = groups.at(-1)
-    if (repeat) i += repeat[0].length
-    if (unlimited) {
-      if (closed?.loose) return true
-      open++
+    let cost = 0 // of the atom that ends here
+    if (c === '\\') {
+      if (/[1-9k]/.test(source[i + 1] || '')) return Infinity // refers back to a group
+      i++
+    } else if (c === '[') {
+      while (++i < source.length && source[i] !== ']') if (source[i] === '\\') i++
+    } else if (c === '(') {
+      groups.push({ cost: 0, ways: 1, most: 0 })
+      const kind = /^\?(?:[:=!]|<[=!]|<[^>]*>)/.exec(source.slice(i + 1, i + 80))
+      if (kind) i += kind[0].length
+      continue
+    } else if (c === '|') {
+      const g = groups.at(-1)
+      if (groups.length === 1) anchored = false
+      g.ways++; g.most = Math.max(g.most, g.cost); g.cost = 0
+      continue
+    } else if (c === ')' && groups.length > 1) {
+      const g = groups.pop()
+      cost = Math.max(g.most, g.cost) + Math.log2(g.ways)
     }
-    const varies = repeat && (repeat[1] || repeat[3])
-    if (closed) outer.choices += (closed.choices + (varies && closed.loose ? 1 : 0)) * times
-    if (varies || closed?.loose) outer.loose = true
-    if (outer.choices > 16) return true
+    const repeat = /^(?:([*+?])|\{(\d+)(,?)(\d*)\})/.exec(source.slice(i + 1, i + 24))
+    if (repeat) {
+      i += repeat[0].length
+      const [, sign, min, comma, max] = repeat
+      const unlimited = sign ? sign !== '?' : comma && !max
+      if (unlimited) {
+        if (cost > 0) return Infinity
+        cost = ANY_LENGTH
+      } else {
+        const most = sign ? 1 : Number(comma ? max : min)
+        const ways = sign ? 2 : comma ? Math.max(1, most - Number(min) + 1) : 1
+        cost = cost * most + Math.log2(ways)
+      }
+      if (source[i + 1] === '?') i++ // as few as possible: just as many ways
+    }
+    groups.at(-1).cost += cost
   }
-  return open > 12
+  const all = groups[0]
+  return Math.max(all.most, all.cost) + Math.log2(all.ways) + (anchored ? 0 : Math.log2(TESTED_LENGTH))
 }
+export const slowPattern = (source) => patternCost(source) > MAX_COST
 
+// Many patterns that are each just fast enough would add up: they share one allowance
 export function withoutSlowRules (text) {
+  let left = 2 ** (MAX_COST + 2)
   return text.split('\n').filter((line) => {
     const pattern = line.trim().replace(/^@@/, '').replace(/\$[^$]*$/, '')
-    return pattern.length > 2 && pattern.startsWith('/') && pattern.endsWith('/') ? !slowPattern(pattern.slice(1, -1)) : pattern.split('*').length <= 8
+    if (!(pattern.length > 2 && pattern.startsWith('/') && pattern.endsWith('/'))) return pattern.split('*').length <= 8
+    const cost = patternCost(pattern.slice(1, -1))
+    if (cost > MAX_COST || 2 ** cost > left) return false
+    left -= 2 ** cost
+    return true
   }).join('\n')
 }
 
@@ -67,18 +100,30 @@ function compilePattern (p) {
   if (p.length > 2 && p.startsWith('/') && p.endsWith('/')) {
     try { return new RegExp(p.slice(1, -1), 'i') } catch { return null }
   }
-  let re = ''
-  let i = 0
-  if (p.startsWith('||')) { re = '^[a-z][a-z0-9+.-]*:\\/\\/(?:[^\\/?#]*\\.)?'; i = 2 } else if (p.startsWith('|')) { re = '^'; i = 1 }
-  let end = ''
-  let body = p.slice(i)
-  if (body.endsWith('|')) { end = '$'; body = body.slice(0, -1) }
-  for (const c of body) {
-    if (c === '*') re += '.*'
-    else if (c === '^') re += '(?:[^a-z0-9_.%-]|$)'
-    else re += c.replace(/[.+?${}()|[\]\\/]/g, '\\$&')
+  let body = p.toLowerCase()
+  const domain = body.startsWith('||')
+  const start = domain || body.startsWith('|')
+  body = body.slice(domain ? 2 : start ? 1 : 0)
+  const end = body.endsWith('|')
+  if (end) body = body.slice(0, -1)
+  const matches = globMatcher(body, { start, end, separators: true })
+  if (!domain) return { test: (url) => matches(url.toLowerCase()) }
+  return {
+    // || : at the start of the host name or of any part of it
+    test (url) {
+      const text = url.toLowerCase()
+      const m = /^[a-z][a-z0-9+.-]*:\/\//.exec(text)
+      if (!m) return false
+      let at = m[0].length
+      const hostEnd = at + text.slice(at).search(/[/?#]|$/)
+      for (;;) {
+        if (matches(text, at)) return true
+        const dot = text.indexOf('.', at)
+        if (dot < 0 || dot >= hostEnd) return false
+        at = dot + 1
+      }
+    }
   }
-  try { return new RegExp(re + end, 'i') } catch { return null }
 }
 
 export class PopupFilters {
@@ -118,10 +163,11 @@ export class PopupFilters {
   matches (url, openerUrl, thirdParty) {
     let openerHost = ''
     try { openerHost = new URL(openerUrl).hostname } catch {}
-    const test = (r) => r.re.test(url) &&
-      (r.thirdParty === null || r.thirdParty === thirdParty) &&
+    const text = url.slice(0, TESTED_LENGTH)
+    const test = (r) => (r.thirdParty === null || r.thirdParty === thirdParty) &&
       (!r.include.length || PopupFilters.domainMatch(openerHost, r.include)) &&
-      !(r.exclude.length && PopupFilters.domainMatch(openerHost, r.exclude))
+      !(r.exclude.length && PopupFilters.domainMatch(openerHost, r.exclude)) &&
+      r.re.test(text)
     if (!this.block.some(test)) return false
     return !this.allow.some(test)
   }

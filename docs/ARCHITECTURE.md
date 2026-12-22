@@ -26,7 +26,7 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | `components/cosmetic_filters/common/scriptlet_constants.cc` | Scriptlet globals | `scriptletGlobals()` in `content/content.js` |
 | `third_party/blink/renderer/core/farbling/brave_session_cache.cc` | Canvas pixel perturbation, random strings, farbled integers | `pageProtections()` in `shared/farbling.js` |
 | `third_party/blink/renderer/platform/brave_audio_farbling_helper.cc` | Audio farbling | `pageProtections()` in `shared/farbling.js` |
-| Brave farbling service | Per-session, per-site token | `farblingToken()` in `background/main.js` |
+| Brave farbling service | Per-session, per-site token | `background/tokens.js` |
 | Cookie and JavaScript content settings | Cookie and script blocking | `background/controls.js` |
 | URL sanitizer ("Copy clean link") | Drops the parameters in `clean-urls.json` | `cleanUrl()` in `background/menus.js` |
 | `components/cosmetic_filters/resources/data/element_picker.ts` | "Block element" | `content/picker.js` (written from scratch) |
@@ -89,7 +89,7 @@ Firefox updates signed packages by itself, from `firefox/updates-<edition>.json`
 
 ## Cloudflare checks
 
-`shared/challenge.js`. Farbling from an extension can't reach workers, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`.
+`shared/challenge.js`. Farbling from an extension can't reach workers, so a check sees a browser that contradicts itself and starts over. Nothing is changed or injected in frames from `challenges.cloudflare.com`, nor in a top-level page that is a real check: status 403, 429 or 503, `server: cloudflare` and `cf-mitigated: challenge`, answered from one of Cloudflare's own addresses. A reserved address, as some VPNs and local proxies give every site, counts too. The blank frames inside a check are left alone from their first moment.
 
 ## Stand-ins (`$redirect`)
 
@@ -130,9 +130,11 @@ It reaches the frame two ways, and whichever arrives first wins:
 - pushed at `webNavigation.onCommitted` with `tabs.executeScript(runAt: document_start)`
 - pulled by `content.js` with `runtime.sendMessage`
 
+Neither can beat a page's first script, so fingerprint protection doesn't wait for it: `shared/early.js` starts it in every document with values made up for that document. When the config arrives, `settle()` in `shared/farbling.js` switches to the site's own values, or takes everything back where protection is off.
+
 `content.js` then:
 
-1. injects farbling + GPC + scriptlets into the main world, in one inline script
+1. passes the site's settings to the protection that is already running, and injects the scriptlets
 2. sets `window.content_cosmetic` flags (`hide1pContent`, `generichide`, polling and throttling values from Brave's feature defaults)
 3. runs the procedural-actions script, then Brave's `content_cosmetic.ts`
 4. applies `hide_selectors` through Brave's first-party-aware queue (Standard) or directly (Aggressive)
@@ -140,7 +142,7 @@ It reaches the frame two ways, and whichever arrives first wins:
 
 ## Farbling details
 
-- **Token:** 128 bits = first 16 bytes of `HMAC-SHA256(session key, eTLD+1)`. A new session key is made on every browser start.
+- **Token:** 128 bits = first 16 bytes of `HMAC-SHA256(session key, eTLD+1)`. A new session key is made on every browser start, and private windows and Firefox containers have their own. "Forget me" gives a site a new token.
 - **Canvas:** `HMAC-SHA256(token, pixels)` seeds an LFSR that flips 512 low bits. Same algorithm as `PerturbPixelsInternal`, with a synchronous SHA-256 checked against Node's `crypto` in the tests.
 - **Audio:** `fudge = 0.999 + (token.high / 2^64) / 1000`. Applied to channel data and analyser outputs as in `BraveAudioFarblingHelper` (balanced mode).
 - **WebGL:** `UNMASKED_VENDOR/RENDERER_WEBGL` → "Brave", one made-up extension, WebGL 2 limits lowered by one or not. `readPixels` is left alone, as in Brave.
@@ -148,7 +150,7 @@ It reaches the frame two ways, and whichever arrives first wins:
 - **Other:** `hardwareConcurrency` farbled into `[4, real]`, `deviceMemory` into `[4, real]`, `navigator.languages` reduced, `enumerateDevices` shuffled after the first, one plugin renamed and two added, one voice added, WebGPU names emptied, `navigator.keyboard` null, `navigator.connection` removed, battery always full.
 - **Not reachable from an extension:** fonts, workers, CSS `device-width`, the WebSocket and EventSource limits.
 - **Not copied:** Brave multiplies an `AudioBuffer`'s samples again on every `getChannelData()`. Here it happens once.
-- **Frames:** script-created same-origin iframes are farbled when first accessed through `contentWindow` / `contentDocument`.
+- **Frames:** every frame and window of the same site is farbled before the page can read from it, however it's reached, including blank, `blob:`, `data:` and SVG documents.
 
 ## Data
 

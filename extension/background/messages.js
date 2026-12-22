@@ -16,7 +16,8 @@ const known = (patch, defaults) => Object.fromEntries(Object.entries(patch || {}
 export function pickerFilter (pageUrl, selector) {
   let host
   try { host = new URL(pageUrl).hostname.replace(/^www\./, '') } catch { return null }
-  if (!host || typeof selector !== 'string' || !selector.trim() || selector.length > 1000 || /[\r\n{}]/.test(selector) || selector.trim().startsWith('+js')) return null
+  // `,` and `~` mean something in a rule, and a host name can have them
+  if (!/^([a-z0-9_-]+(\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])$/.test(host) || typeof selector !== 'string' || !selector.trim() || selector.length > 1000 || /[\r\n{}]/.test(selector) || selector.trim().startsWith('+js')) return null
   return `${host}##${selector.trim()}`
 }
 

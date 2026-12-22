@@ -238,14 +238,24 @@ ok('X: promoted posts, and the switch lets them back')
 
 // --- Cloudflare checks
 const CF = await imp('shared/challenge.js')
-const answer = (tabId, url, more) => ({ tabId, url, type: 'main_frame', statusCode: 403, responseHeaders: [{ name: 'CF-Mitigated', value: 'challenge' }, { name: 'Server', value: 'cloudflare' }], ...more })
+const answer = (tabId, url, more) => ({ tabId, url, ip: '104.18.1.2', type: 'main_frame', statusCode: 403, responseHeaders: [{ name: 'CF-Mitigated', value: 'challenge' }, { name: 'Server', value: 'cloudflare' }], ...more })
 let told = ''
 const cf = new CF.Challenges((h) => { told = h })
-assert.ok(cf.onResponse(answer(1, 'https://a.com/login')) && told === 'a.com')
+const shown = (tabId, url, more) => { cf.onResponse(answer(tabId, url, more)); cf.onCommitted(tabId, url) }
+shown(1, 'https://a.com/login'); assert.equal(told, 'a.com')
 assert.ok(cf.covers(1, 0, 'https://a.com/login') && cf.covers(1, 5, 'about:blank', 'https://a.com') && cf.covers(1, 6, 'https://a.com/cdn-cgi/x') && !cf.covers(2, 0, 'https://a.com/'))
 assert.ok(!cf.covers(1, 7, 'https://tracker.com/') && !cf.covers(1, 8, 'about:blank', 'https://tracker.com'), 'other sites inside the check')
-assert.ok(!cf.onResponse(answer(1, 'https://a.com/home', { statusCode: 200, responseHeaders: [] })) && !cf.covers(1, 0, 'https://a.com/home') && cf.keepsLanguage('https://a.com/x', 'https://a.com/'))
-for (const fake of [{ statusCode: 200 }, { type: 'sub_frame' }, { responseHeaders: [{ name: 'cf-mitigated', value: 'challenge' }] }, { responseHeaders: [{ name: 'server', value: 'cloudflare' }] }]) assert.ok(!cf.onResponse(answer(4, 'https://tracker.com/', fake)) && !cf.covers(4, 0, 'https://tracker.com/'), JSON.stringify(fake))
+shown(1, 'https://a.com/home', { statusCode: 200, responseHeaders: [] }); assert.ok(!cf.covers(1, 0, 'https://a.com/home') && cf.keepsLanguage('https://a.com/x', 'https://a.com/'))
+for (const fake of [{ statusCode: 200 }, { type: 'sub_frame' }, { responseHeaders: [{ name: 'cf-mitigated', value: 'challenge' }] }, { responseHeaders: [{ name: 'server', value: 'cloudflare' }] }, { ip: '203.0.113.5' }, { ip: undefined }]) { shown(4, 'https://tracker.com/', fake); assert.ok(!cf.covers(4, 0, 'https://tracker.com/'), JSON.stringify(fake)) }
+// answered, but the tab still shows the page before it
+cf.onCommitted(5, 'https://news.com/'); cf.onResponse(answer(5, 'https://tracker.com/'))
+assert.ok(!cf.covers(5, 3, 'https://tracker.com/ad') && !cf.covers(5, 0, 'https://news.com/'))
+cf.onCommitted(5, 'https://shop.com/'); assert.ok(!cf.covers(5, 0, 'https://shop.com/') && !cf.covers(5, 3, 'https://tracker.com/ad'), 'a page without an answer of its own')
+assert.deepEqual(['173.245.48.1', '104.16.0.0', '104.27.255.255', '104.28.0.0', '172.71.255.255', '172.72.0.0', '2606:4700::1', '2606:4701::1', '2a06:98c7::1', '2a06:98c8::1', '::ffff:104.18.1.2', '127.0.0.1', '::1', '192.168.1.1', '8.8.8.8', '11.0.0.1', '', undefined].map(CF.fromCloudflare),
+  [true, true, true, false, true, false, true, false, true, false, true, true, true, true, false, false, false, false])
+// VPNs with made-up addresses, and networks with only IPv6
+assert.deepEqual(['198.18.0.5', '198.20.0.1', '100.64.1.1', '100.128.0.1', '64:ff9b::6810:101', '64:ff9b::104.16.1.1', '64:ff9b::808:808', '172.32.0.1'].map(CF.fromCloudflare),
+  [true, false, true, false, true, true, false, false])
 assert.ok(cf.covers(3, 4, 'https://challenges.cloudflare.com/x') && cf.covers(3, 5, 'about:blank', 'https://challenges.cloudflare.com') && !cf.covers(3, 0, 'https://b.com/'))
 for (const u of ['https://challenges.cloudflare.com.evil.example/', 'https://cloudflare.com/', 'https://xchallenges.cloudflare.com/', '']) assert.ok(!CF.isChallengeHost(u), u)
 assert.deepEqual([['en-US', 'en'], ['ar-SA', 'ar', 'en-US', 'en'], ['en-US'], ['ar']].map(CF.nativeAcceptLanguage), ['en-US,en;q=0.9', 'ar-SA,ar;q=0.9,en-US;q=0.8,en;q=0.7', 'en-US,en;q=0.9', 'ar'])
@@ -261,10 +271,10 @@ ok('Chromium with a `browser` object is not taken for Firefox')
 const { Forget, GRACE } = await imp('background/forget.js')
 async function forgetful (choices) {
   let clock = 1e6; let tabs = []; let stored = {}; const cleared = []
-  const env = { now: () => clock, tabs: async () => tabs.map((t) => ({ next: '', ...t })), load: async () => JSON.parse(JSON.stringify(stored)), save: async (v) => { stored = JSON.parse(JSON.stringify(v)) }, wake () {}, clear: async (h) => { cleared.push(h) } }
+  const env = { now: () => clock, tabs: async () => tabs.map((t) => ({ next: '', ...t })), load: async () => JSON.parse(JSON.stringify(stored)), save: async (v) => { stored = JSON.parse(JSON.stringify(v)) }, wake () {}, clear: async (h) => { cleared.push(h) } }; const renewed = []
   const config = { sites: { ...choices }, async setSite (h, p) { if (p.forget) config.sites[h] = p; else delete config.sites[h] } }
-  const make = () => { const f = new Forget(config, env); f.etld1 = (u) => { const p = new URL(u).hostname.split('.'); return p.length > 1 ? p.slice(-2).join('.') : '' }; return f }
-  const w = { f: make(), cleared, config, wait: (ms) => { clock += ms }, restart () { w.f = make() },
+  const make = () => { const f = new Forget(config, env); f.etld1 = (u) => { const p = new URL(u).hostname.split('.'); return p.length > 1 ? p.slice(-2).join('.') : '' }; f.cleared = (x) => { renewed.push(x) }; return f }
+  const w = { f: make(), cleared, renewed, stored: () => stored, config, wait: (ms) => { clock += ms }, restart () { w.f = make() },
     async go (id, url) { tabs = [...tabs.filter((t) => t.id !== id), { id, url }]; await w.f.navigated(id, url) },
     async close (id) { tabs = tabs.filter((t) => t.id !== id); await w.f.check({ closed: id }) }, quit () { tabs = []; w.restart() } }
   return w
@@ -273,7 +283,11 @@ let fw = await forgetful({ 'a.com': { forget: true } })
 await fw.go(1, 'https://www.a.com/'); await fw.go(1, 'https://www.a.com/'); await fw.go(1, 'https://app.a.com/x'); fw.wait(1e6); await fw.f.check()
 assert.equal(fw.cleared.length, 0, 'reloads and other pages of the site keep it')
 await fw.go(2, 'https://a.com/'); await fw.close(1); assert.equal(fw.cleared.length, 0, 'another tab is still there')
-await fw.close(2); assert.deepEqual(fw.cleared, [['a.com', 'www.a.com', 'app.a.com']])
+await fw.close(2); assert.deepEqual([fw.cleared, fw.renewed], [[['a.com', 'www.a.com', 'app.a.com'].flatMap((h) => ['https://' + h, 'http://' + h])], ['a.com']])
+fw = await forgetful({ 'a.com': { forget: true } })
+await fw.go(1, 'https://a.com:8443/x'); for (let i = 0; i < 600; i++) await fw.f.visited(`https://s${i}.a.com/`)
+fw.stored()['a.com'].hosts.push('old.a.com'); fw.restart(); await fw.close(1)
+assert.ok(fw.cleared.length === 3 && ['https://a.com:8443', 'https://s599.a.com', 'http://old.a.com'].every((o) => fw.cleared.flat().includes(o)), 'other ports, many subdomains, and what an older version noted')
 fw = await forgetful({ 'a.com': { forget: true } })
 await fw.go(1, 'https://a.com/'); await fw.go(1, 'chrome://newtab/'); await fw.f.check(); assert.equal(fw.cleared.length, 0, 'not at once')
 fw.wait(GRACE); await fw.f.check(); assert.equal(fw.cleared.length, 1, 'left for good')
@@ -325,6 +339,7 @@ assert.equal(U.pickRelease({ ...rel(), prerelease: true }), null)
 assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.zip' }), 'plus-firefox'), null)
 assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.xpi' }), 'plus-firefox').name, 'shields-plus-firefox.xpi')
 for (const e of ['plus', 'brave']) for (const { updates } of Object.values(JSON.parse(fs.readFileSync(path.join(root, `firefox/updates-${e}.json`), 'utf8')).addons)) for (const u of updates) assert.ok(u.update_link.endsWith(`/v${u.version}/shields-${e}-firefox.xpi`) && /^sha256:[0-9a-f]{64}$/.test(u.update_hash))
+await assert.rejects(U.download({ ...U.pickRelease(rel()), url: 'https://evil.example/x.zip' }), /GitHub/)
 const realFetch = globalThis.fetch
 const serve = (buf) => { globalThis.fetch = async () => new Response(buf) }
 serve(zip(good)); assert.equal((await U.download(U.pickRelease(rel()))).size, 3)
@@ -404,18 +419,26 @@ assert.ok(Object.values(SCRIPTLETS).every((f) => typeof f === 'function'))
 ok('scriptlets packaged for Chrome')
 // --- hostile filter lists
 {
-  const { safeActions } = await imp('shared/safe-css.js')
+  const { safeActions: actions, safeSelector, safeSelectors, loadsSomething } = await imp('shared/safe-css.js')
+  const { slowPattern: slow } = await imp('background/popups.js')
+  const safeActions = (l) => actions(l, slow)
   const page = (rules, mask) => {
     const list = new wasm.EngineBuilder(); list.add_list(rules, mask)
     const shields = new wasm.Shields(new wasm.EngineBuilder(), list); shields.use_resources(marked)
     return JSON.parse(shields.url_cosmetic_resources('https://bank.example/', true))
   }
-  for (const rule of ['##x{}input{background:url(https://evil.example/1)}y', '##.a{color:red}/*', '##input:style(background:url(https://evil.example/1))', '##input:style(background:\\75rl(https://evil.example/1))', '##.a:style(color:red} input{background:red)', '##.a:style(background:image-set("https://evil.example/1" 1x))', '##.a:style(background:src("https://evil.example/1"))']) {
+  for (const rule of ['##x{}input{background:url(https://evil.example/1)}y', '##.a{color:red}/*', '##.a:is(/* (*/ ) x{} input[value^="a"]{background:url(https://evil.example/1)} y', '##input:style(background:url(https://evil.example/1))', '##input:style(background:\\75rl(https://evil.example/1))', '##.a:style(color:red} input{background:red)', '##.a:style(background:image-set("https://evil.example/1" 1x))', '##.a:style(background:src("https://evil.example/1"))']) {
     const r = page('bank.example' + rule, 1)
-    assert.ok(!/evil|\{color|\} input/.test(JSON.stringify([r.hide_selectors, r.force_hide_selectors, safeActions(r.procedural_actions)])), rule)
+    assert.ok(!/evil|\{color|\} input/.test(JSON.stringify([safeSelectors(r.hide_selectors), safeSelectors(r.force_hide_selectors), safeActions(r.procedural_actions)])), rule)
   }
   const ok1 = page('bank.example##.ad\nbank.example##.b:style(color: red)\nbank.example##.c:has-text(Ad)', 0)
   assert.ok(JSON.stringify(ok1).includes('.ad') && safeActions(ok1.procedural_actions).length === 2, 'ordinary rules still work')
+  assert.equal(safeActions(page('bank.example##.c:has-text(/^(a+)+$/)\nbank.example##.d:has-text(/^Ad[0-9]+$/)', 0).procedural_actions).length, 1, 'a slow expression')
+  for (const x of ['.a', '#a > b:has(> i[title="}{/*"])', 'a[href^="https://x.y/url("]', '.w-1\\/2', ':is(.a, .b):not([x])']) assert.ok(safeSelector(x), x)
+  for (const x of ['a{}', 'a/**/b', 'a[x', 'a)', 'a"b', "a'", 'a\\', 'a<b', 'a[x="1\n"]', 'a;b', ':foo(url(x))', ':foo(\\75 rl(x))', null]) assert.ok(!safeSelector(x), String(x))
+  assert.deepEqual(['a{b:url(x)}', 'a{b:\\75 rl(x)}', '@import "x"', 'a{b:image-set("x" 1x)}', 'a{content:"url(x)"}', '.a{display:none !important}'].map(loadsSomething), [true, true, true, true, false, false])
+  const template = { name: 'x.js', aliases: [], kind: { mime: 'application/javascript' }, content: btoa('f("{{1}}")') }
+  assert.deepEqual(JSON.parse(markTrusted(JSON.stringify([template, { ...template, content: btoa('f()') }]))).map((x) => x.permission), [1, undefined])
   const trusted = 'bank.example##+js(trusted-set-cookie, a, b)'
   assert.ok(!page(trusted, 0).injected_script.includes('trustedSetCookie("a"') && page(trusted, 1).injected_script.includes('trustedSetCookie("a"'))
   for (const [rule, call] of [['trusted-create-html, body, <img src=x onerror=alert(1)>', 'trustedCreateHTML("body"'], ['trusted_types', 'setTrustedTypes('], ['rpnt, script, a, b', 'trustedReplaceNodeText("script"'], ['replace-node-text, script, a, b', 'trustedReplaceNodeText("script"']]) {
@@ -452,6 +475,11 @@ ok('scriptlets packaged for Chrome')
   try { await downloadList('https://lists.example/list.txt') } finally { globalThis.fetch = keep }
   globalThis.fetch = async () => { const r = new Response('[Adblock Plus 2.0]\n||a.example^\n'); Object.defineProperty(r, 'url', { value: 'http://lists.example/list.txt' }); return r }
   try { await assert.rejects(downloadList('https://lists.example/list.txt'), /unencrypted/) } finally { globalThis.fetch = keep }
+  // a body that never ends
+  let sent = 0
+  globalThis.fetch = async () => new Response(new ReadableStream({ pull (c) { sent++; c.enqueue(new Uint8Array(1 << 20).fill(33)) } }))
+  try { await assert.rejects(downloadList('https://lists.example/list.txt'), /too large/) } finally { globalThis.fetch = keep }
+  assert.ok(sent < 40, String(sent))
   assert.ok(fetched.length > 10 && fetched.length <= 51 && new Set(fetched).size === fetched.length && fetched.every((u) => u.startsWith('https://lists.example/')), String(fetched.length))
   const { safeCsp } = await imp('shared/safe-csp.js')
   assert.deepEqual(["default-src 'self'; Report-URI https://evil.example/x", "img-src 'none', script-src 'self'; report-to x", 'report-uri https://evil.example/x', ''].map(safeCsp), ["default-src 'self'", "img-src 'none', script-src 'self'", '', ''])
@@ -459,12 +487,91 @@ ok('scriptlets packaged for Chrome')
   assert.ok(!JSON.stringify(convertFilterList("||bank.example^$csp=default-src 'self'; report-uri https://evil.example/x\n||b.example^$csp=report-uri https://evil.example/x\n")).includes('evil'))
   const { slowPattern, withoutSlowRules, PopupBlocker } = await imp('background/popups.js')
   for (const p of ['(a|a){25}x', '(?:a|a){30}$', '((a|a){9}){9}', '(a|a)'.repeat(20), '(a+)+$', '(a*)*', '(?:a|aa)+$', '([a-z]+)*x', '((a+)b?)+', '(a{1,})+', 'a*'.repeat(13)]) assert.ok(slowPattern(p), p)
+  for (const p of ['(a?){24}a{24}', 'a?'.repeat(24) + 'a{24}', '(a)\\1', '(x{1000}){1000}y?'.repeat(1) + '(a|b?){40}']) assert.ok(slowPattern(p), p)
   for (const p of ['^https?:\\/\\/[a-z]{8,15}\\.com\\/', '\\/(ads|pop)\\/', '^(www|m)\\.(ads|pop|click)[0-9]{1,3}\\.(com|net)\\/', '([0-9]{1,3}\\.){3}', '[(a+)+]x', '(abc)+', 'a.*b.*c']) assert.ok(!slowPattern(p), p)
   const ordinary = '||ads.example^$popup\n/^https?:\\/\\/[a-z]{8,15}\\.com\\//$popup,third-party\n@@||good.example^$popup'
   assert.equal(withoutSlowRules(ordinary + '\n/^(a+)+$/$popup\n@@/(a|aa)+$/$popup,domain=x.com\n' + 'a*'.repeat(12) + '$popup'), ordinary)
+  // no single one is slow, all together are
+  const many = Array.from({ length: 200 }, (_, i) => `/a.*b.*c${i}/$popup`).join('\n')
+  assert.ok(withoutSlowRules(many).split('\n').filter(Boolean).length < 20)
+  // whatever a page puts in its address, checking it is quick
+  const { PopupFilters } = await imp('background/popups.js'); const { QueryFilter } = await imp('background/queryfilter.js'); const { Debouncer } = await imp('background/debounce.js')
+  const pf = new PopupFilters(); pf.addList('||*a*a*a*a*b^$popup\n*/x*/x*/x*/y$popup\n||ads.example^$popup\n|https://a.example/*pop|$popup')
+  assert.deepEqual(['https://ads.example/', 'https://x.ads.example:8/', 'https://xads.example/', 'https://z.example/?ads.example', 'https://a.example/1pop', 'https://a.example/pop1'].map((x) => pf.matches(x, 'https://b.example/', true)), [true, true, false, false, true, false])
+  const qf = new QueryFilter([{ include: ['*://*.x.example/*a*a*a*a*b*'], exclude: [], params: ['t'] }], () => false)
+  const deb = new Debouncer([{ include: ['*://*.x.example/*'], exclude: [], action: 'regex-path', param: '^/(.*)/(.*)/(.*)/z$', prepend_scheme: 'https' }], () => 'x')
+  const began = Date.now()
+  pf.matches('https://' + 'a'.repeat(1e6), 'https://b.example/', true); pf.matches('https://a.example/' + '/x'.repeat(5e5), 'https://b.example/', true)
+  qf.maybeApply({ url: 'https://w.x.example/' + 'a'.repeat(1e6) + '?t=1', method: 'GET' }); deb.debounce('https://w.x.example/' + '/'.repeat(1e6))
+  assert.ok(Date.now() - began < 1500, `${Date.now() - began} ms`)
   const pb = new PopupBlocker({}); pb.recordGesture(1, { href: 'javascript:alert(1)' }); assert.equal(pb.recentGesture(1).href, null)
   ok('$csp cannot report, slow popup patterns are refused')
   ok('a list can neither load anything through CSS nor use privileged scriptlets')
+}
+
+// --- which page a request or a frame belongs to
+{
+  const { Tabs, pageOf, mayUseHttp, authority, shownUrl } = await imp('background/frames.js')
+  const t = new Tabs((u) => new URL(u).hostname.split('.').slice(-2).join('.'))
+  t.asked(1, 'https://a.com/', 'r1'); t.committed(1, 'https://a.com/')
+  const asks = (initiator, frameId = 0) => t.topOf({ tabId: 1, frameId, initiator })
+  t.asked(1, 'https://off.example/204', 'r2').stats.redirects++
+  assert.deepEqual([asks('https://a.com'), asks('https://off.example', 4), asks('https://off.example')], ['https://a.com/', 'https://a.com/', 'https://off.example/204'], 'asked for, not shown')
+  t.committed(1, 'https://off.example/204'); assert.deepEqual([t.get(1).host, t.get(1).stats.redirects, asks('https://a.com')], ['off.example', 1, 'https://off.example/204'])
+  t.committed(1, 'about:blank'); assert.equal(t.get(1).url, '')
+  assert.deepEqual([
+    { frameId: 0, url: 'https://a.com/x' }, { frameId: 0, url: 'about:blank', origin: 'https://a.com', tabUrl: '' }, { frameId: 0, url: 'about:blank', origin: 'null' },
+    { frameId: 3, url: 'https://t.com/', origin: 'https://t.com', tabUrl: 'https://a.com/x' }, { frameId: 3, url: 'about:blank', origin: 'https://t.com', tabUrl: 'https://a.com/x' },
+    { frameId: 3, url: 'blob:https://a.com/1', origin: 'https://a.com', tabUrl: 'https://a.com/x' }, { frameId: 3, url: 'data:text/html,x', origin: 'null', tabUrl: 'https://a.com/x' }
+  ].map(pageOf), [{ top: 'https://a.com/x', url: 'https://a.com/x' }, { top: 'https://a.com/', url: 'https://a.com/' }, null, { top: 'https://a.com/x', url: 'https://t.com/' }, { top: 'https://a.com/x', url: 'https://t.com/' }, { top: 'https://a.com/x', url: 'https://a.com/x' }, { top: 'https://a.com/x', url: 'https://a.com/x' }])
+  const m = new Map([['a.com', 'auto'], ['b.com', 'user'], ['c.com:81', 'auto']])
+  assert.deepEqual([['a.com', 'standard'], ['a.com', 'strict'], ['b.com', 'strict'], [authority('http://c.com/'), 'standard'], [authority('http://c.com:81/'), 'standard']].map(([h, mode]) => mayUseHttp(m, h, mode)), [true, false, true, false, true])
+  const getURL = chrome.runtime.getURL; chrome.runtime.getURL = (p) => 'chrome-extension://me/' + p
+  assert.deepEqual(['chrome-extension://me/pages/https.html?url=http%3A%2F%2Fa.com%2F', 'https://a.com/', 'chrome://settings/', undefined].map(shownUrl), ['http://a.com/', 'https://a.com/', '', ''])
+  chrome.runtime.getURL = getURL
+  ok('a tab belongs to the page it shows, not to one it asked for')
+
+  const { Tokens, contextOf } = await imp('background/tokens.js')
+  let kept = null
+  const env = { load: async () => kept && JSON.parse(JSON.stringify(kept)), save: async (x) => { kept = x } }
+  const k = new Tokens(env); const of = async (tokens, ...x) => (await tokens.for(...x)).token.join()
+  const a = await of(k, 'a.com'); const p = await of(k, 'a.com', 'private')
+  assert.ok(a !== p && a !== await of(k, 'b.com') && a === await of(k, 'a.com') && a === await of(new Tokens(env), 'a.com'), 'per site and kind of window, also after the worker restarts')
+  const secrets = await k.for('a.com'); assert.ok(secrets.token.length === 4 && new Set([secrets.word, secrets.hook]).size === 2)
+  await k.closed(['normal', 'private']); assert.equal(await of(k, 'a.com', 'private'), p)
+  await k.closed(['normal']); assert.notEqual(await of(k, 'a.com', 'private'), p); assert.equal(await of(k, 'a.com'), a)
+  await k.renew('a.com'); assert.notEqual(await of(k, 'a.com'), a)
+  assert.deepEqual([{ incognito: true }, { incognito: false }, undefined].map(contextOf), ['private', 'normal', 'normal'])
+  const { pickerFilter } = await imp('background/messages.js')
+  assert.deepEqual(['https://www.a.com/', 'https://my_x.a.com/', 'https://~x.evil.example/', 'https://bank.example,x.evil.example/', 'https://1.2.3.4/'].map((u) => pickerFilter(u, '.b')), ['a.com##.b', 'my_x.a.com##.b', null, null, '1.2.3.4##.b'])
+  ok('fingerprint tokens: not shared with private windows, new after "forget me"')
+}
+
+{
+  const { settingsRules } = await imp('background/dnr.js')
+  const { convertFilterList: convert } = await imp('background/abp-to-dnr.js')
+  const defaults = { shields: true, adblock: 'standard', https: 'standard', fingerprinting: 'standard' }
+  const make = (sites, httpAllowed) => settingsRules({ settings: { global: {}, defaults, sites, forHost: (h) => ({ ...defaults, ...sites[h] }) }, httpsExceptions: ['old.example'], httpAllowed, ownId: 'me' })
+  // the rule with the highest priority that fits a page
+  const upgraded = (rules, url) => {
+    const { hostname } = new URL(url); const inside = (l) => l.some((d) => hostname === d || hostname.endsWith('.' + d))
+    const fits = rules.filter(({ condition: c }) => (!c.requestDomains || inside(c.requestDomains)) && !inside(c.excludedRequestDomains || []) && !c.initiatorDomains && (c.resourceTypes || []).includes('main_frame') &&
+      (!c.regexFilter || new RegExp(c.regexFilter).test(url)) && (!c.urlFilter || url.startsWith(c.urlFilter.slice(1))))
+    return fits.sort((x, y) => y.priority - x.priority)[0]?.action.type === 'upgradeScheme'
+  }
+  const rules = make({ 'off.example': { https: 'off' }, 'bank.a.example': { https: 'strict' } }, ['a.example', 'deep.a.example', 'p.example:8080'])
+  assert.deepEqual(['a.example/', 'a.example/x.a.example/', 'bank.a.example/', 'deep.a.example/', 'x.deep.a.example/', 'a.example:81/', 'p.example/', 'p.example:8080/', 'p.example:81/', 'old.example/', 'www.old.example/', 'off.example/', 'off.example:81/', 'www.off.example/', 'b.example/', '192.168.1.1/'].map((u) => upgraded(rules, 'http://' + u)),
+    [false, false, true, false, true, true, true, false, true, false, true, false, false, true, true, false])
+  const mine = rules.filter((r) => r.condition.initiatorDomains?.includes('me')).sort((x, y) => y.priority - x.priority)
+  assert.deepEqual([mine[0].action.type, mine[0].condition.urlFilter, mine[1].action.type], ['block', '|http://', 'allow'], 'own downloads never use HTTP')
+  ok('an HTTP exception is for one host and port, not for its subdomains')
+
+  const list = (t) => convert(t).rules
+  assert.deepEqual(list('||t.example^\n@@||t.example^$script,redirect-rule=noopjs,domain=a.com\n@@||t.example^$redirect=noopjs').map((r) => r.action.type), ['block'], 'cancelling a stand-in unblocks nothing')
+  const params = list('$removeparam=fbclid\n$removeparam=gclid\n@@||a.com^$removeparam=fbclid\n@@||b.com^$removeparam')
+  assert.ok(params.every((r) => r.action.type === 'redirect'))
+  assert.deepEqual(params.map((r) => [r.condition.urlFilter, r.condition.excludedRequestDomains.join()]).sort(), [['^fbclid=', 'a.com,b.com'], ['^gclid=', 'b.com']])
+  ok('exceptions for stand-ins and parameters do only that')
 }
 
 console.log(`\n${n} Shields tests passed`)

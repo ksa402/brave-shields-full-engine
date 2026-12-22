@@ -28,16 +28,15 @@ assert.equal(q.maybeApply({ url: 'https://shop.com/item?fbclid=abc', method: 'PO
 
 // SHA-256 / HMAC port in shared/farbling.js against Node crypto
 const src = fs.readFileSync(path.join(ext, 'shared/farbling.js'), 'utf8')
-const body = src.slice(src.indexOf('const K = new Uint32Array'), src.indexOf('// ---- PerturbPixelsInternal'))
+const body = src.slice(src.indexOf('const K = ['), src.indexOf('// ---- PerturbPixelsInternal'))
 const token = '00112233445566778899aabbccddeeff'
 const tokenBytes = Buffer.from(token, 'hex')
-const hmacFn = new Function('tokenBytes', body + '; return { sha256, hmac }')(tokenBytes)
-for (const len of [0, 1, 55, 56, 63, 64, 65, 1000, 123457]) {
+const hmacFn = new Function('TOKEN', body + '; return hmac')([0, 4, 8, 12].map((i) => tokenBytes.readUInt32BE(i)))
+for (const len of [0, 1, 54, 55, 56, 63, 64, 65, 1000, 123457]) {
   const buf = crypto.randomBytes(len)
-  assert.equal(Buffer.from(hmacFn.sha256([buf])).toString('hex'), crypto.createHash('sha256').update(buf).digest('hex'))
-  assert.equal(Buffer.from(hmacFn.hmac(buf)).toString('hex'), crypto.createHmac('sha256', tokenBytes).update(buf).digest('hex'))
+  assert.equal(Buffer.from(hmacFn(buf, buf.length)).toString('hex'), crypto.createHmac('sha256', tokenBytes).update(buf).digest('hex'))
 }
-ok('sha256 + hmac match node:crypto')
+ok('hmac matches node:crypto')
 
 // CSP rules exposed
 const b = new m.EngineBuilder(); b.add_list('||example.com^$csp=script-src \'none\'', 0)

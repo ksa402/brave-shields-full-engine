@@ -85,18 +85,38 @@ export function looksLikeList (text) {
   return /^(\ufeff)?(!|\[|#)|\|\||##|\$/m.test(head)
 }
 
-const MAX_LIST_BYTES = 30 * 1024 * 1024
-
+const MAX_LIST_BYTES = 30 * 1024 * 1024 // with everything it includes
 const MAX_INCLUDES = 50 // the biggest lists in use need about a dozen
+const TIME_LIMIT = 2 * 60000 // for one file
 
-export async function downloadList (url, depth = 0, seen = new Set()) {
+// The text of an answer, given up as soon as it's too long
+async function readText (r, state, url) {
+  const reader = r.body.getReader()
+  const decoder = new TextDecoder()
+  let text = ''
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) return text + decoder.decode()
+    state.left -= value.byteLength
+    if (state.left < 0) { reader.cancel().catch(() => {}); throw new Error(`${url}: list is too large`) }
+    text += decoder.decode(value, { stream: true })
+  }
+}
+
+export async function downloadList (url, depth = 0, state = { seen: new Set(), left: MAX_LIST_BYTES }) {
+  const { seen } = state
   seen.add(url)
-  const r = await fetch(url, { cache: 'no-cache', credentials: 'omit' })
-  if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
-  // a redirect must not end on an address anyone on the network could change
-  if (url.startsWith('https:') && r.url && !r.url.startsWith('https:')) throw new Error(`${url}: redirected to an unencrypted address`)
-  const raw = await r.text()
-  if (raw.length > MAX_LIST_BYTES) throw new Error(`${url}: list is too large`)
+  const abort = new AbortController()
+  const timer = setTimeout(() => abort.abort(new Error(`${url}: took too long`)), TIME_LIMIT)
+  let raw
+  try {
+    const r = await fetch(url, { cache: 'no-cache', credentials: 'omit', signal: abort.signal })
+    if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`)
+    // A redirect must not end on an address anyone on the network could change. One on
+    // the way there is stopped by the background scripts: fetch() doesn't tell.
+    if (url.startsWith('https:') && r.url && !r.url.startsWith('https:')) throw new Error(`${url}: redirected to an unencrypted address`)
+    raw = await readText(r, state, url)
+  } finally { clearTimeout(timer) }
   if (!looksLikeList(raw)) throw new Error(`${url}: not a filter list`)
   const { text, includes } = preprocess(raw)
   const parts = [text]
@@ -106,7 +126,7 @@ export async function downloadList (url, depth = 0, seen = new Set()) {
       try { u = new URL(inc, url) } catch { continue }
       // same rule as uBO: includes may only come from the list's own site
       if (u.origin !== new URL(url).origin || seen.has(u.href) || seen.size > MAX_INCLUDES) continue
-      parts.push(await downloadList(u.href, depth + 1, seen))
+      parts.push(await downloadList(u.href, depth + 1, state))
     }
   }
   return parts.join('\n')

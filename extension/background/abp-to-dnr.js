@@ -198,6 +198,7 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
       continue
     }
     if (key === 'removeparam') {
+      if (!val && exception) { removeParam = '*'; hasNonCosmeticOpt = true; continue }
       if (!val || val.startsWith('~') || val.startsWith('/') || val.includes('=')) return null
       if (!PARAM_RE.test(val)) return null
       removeParam = val
@@ -282,6 +283,14 @@ export function convertFilterLine (rawLine, { mode = 'all', redirectMap = {}, pr
   if (exception && rawOpts.length > 0 && !hasNonCosmeticOpt) return null
   // CSP exception (@@...$csp=...): don't turn it into a broad network allow rule
   if (exception && cspValue) return null
+  // The same for one that only cancels a stand-in, not the blocking
+  if (exception && redirectName !== null) return null
+  // ... and for a tracking parameter that has to stay: convertFilterList() leaves the
+  // site out of the rules that remove it
+  if (exception && removeParam) {
+    const site = parsePureDomain(pattern)
+    return site ? { keepParam: removeParam, site } : null
+  }
 
   // Brave Standard vs Aggressive split for first_party_protections lists
   if (mode === 'standard-default') {
@@ -477,6 +486,7 @@ export function convertFilterList (text, {
   const bad = new Set(lines.filter((l) => l[0] !== '!' && /[$,]badfilter(,|$)/.test(l)).map(canonical))
   let regexCount = 0
   const rawRules = []
+  const keep = [] // { keepParam, site }: exceptions for tracking parameters
   const seen = new Set()
   let skipped = 0
 
@@ -484,6 +494,7 @@ export function convertFilterList (text, {
     if (bad.size && bad.has(canonical(line))) { skipped++; continue }
     const rule = convertFilterLine(line, { mode, redirectMap, priorityOffset })
     if (!rule) { skipped++; continue }
+    if (rule.keepParam) { keep.push(rule); continue }
     if (rule.condition.regexFilter && tooBig?.has(rule.condition.regexFilter)) { skipped++; continue }
     const parts = hideExtensionAddress(rule, standInData)
     if (rule.condition.regexFilter && regexCount + parts.length > maxRegex) { skipped++; continue }
@@ -492,6 +503,12 @@ export function convertFilterList (text, {
     seen.add(key)
     if (rule.condition.regexFilter) regexCount += parts.length
     rawRules.push(...parts)
+  }
+
+  for (const r of keep.length ? rawRules : []) {
+    const param = r.action.redirect?.transform?.queryTransform?.removeParams[0]
+    const sites = param ? keep.filter((k) => k.keepParam === '*' || k.keepParam === param).map((k) => k.site) : []
+    if (sites.length) r.condition.excludedRequestDomains = [...new Set([...(r.condition.excludedRequestDomains || []), ...sites])]
   }
 
   let finalRules = rawRules

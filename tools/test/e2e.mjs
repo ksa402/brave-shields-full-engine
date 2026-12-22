@@ -75,7 +75,7 @@ function handler (scheme) {
     if (u.pathname === '/pop') return send('text/html', page('<div id="empty" style="height:300px"></div><a id="link" href="/next" style="display:block;height:60px">next</a><script>document.addEventListener("click",()=>window.open("https://"+Math.random().toString(36).slice(2)+".example/ad"))</script>'))
     if (u.pathname === '/signin') return send('text/html', page(`<div style="height:300px">x</div><script>document.addEventListener("click",()=>window.open(decodeURIComponent(${JSON.stringify(encodeURIComponent(u.searchParams.get('to')))})))</script>`))
     if (u.hostname === 'challenges.cloudflare.com') return send('text/html', page(`<script>const look = (w) => ({ farbled: (${FARBLED})(w), gpc: w.navigator.globalPrivacyControl === true, languages: w.navigator.languages.length })
-      addEventListener('load', () => { const f = document.body.appendChild(document.createElement('iframe')); setTimeout(() => parent.postMessage({ widget: look(window), blank: look(f.contentWindow) }, '*'), 600) })</script>`))
+      addEventListener('load', () => { const f = document.body.appendChild(document.createElement('iframe')); let early = 0; const watch = setInterval(() => { if (look(f.contentWindow).farbled) early++ }, 1); if (look(f.contentWindow).farbled) early++; setTimeout(() => { clearInterval(watch); parent.postMessage({ widget: look(window), blank: look(f.contentWindow), early }, '*') }, 600) })</script>`))
     if (u.pathname === '/verify' || u.pathname === '/widget') {
       const check = u.pathname === '/verify' && !u.searchParams.has('passed') && !u.searchParams.has('fake')
       return send('text/html', page(`<script nonce="n">addEventListener('message', (e) => { if (e.data.widget) window.inside = e.data })</script><iframe src="https://challenges.cloudflare.com/turnstile" style="width:300px;height:65px"></iframe>`), check ? { 'cf-mitigated': 'challenge', server: 'cloudflare', 'content-security-policy': "script-src 'nonce-n'" } : u.searchParams.has('fake') ? { 'cf-mitigated': 'challenge', server: 'cloudflare' } : {}, check ? 403 : 200)
@@ -90,6 +90,8 @@ function handler (scheme) {
     }
     if (u.pathname === '/jack') return send('text/html', page(`<iframe src="${u.searchParams.get('src')}" style="width:700px;height:500px"></iframe>`))
     if (u.pathname === '/zoomed') return send('text/html', page('<div class="promo-box" style="height:100px;width:200px;margin:40px 60px">ad</div><div style="height:3000px">', `<style>html{${u.searchParams.get('css')}}</style>`).replace('<!doctype html>', '<!doctype html><html dir="rtl">'))
+    // Reads in the very first script, and in one of a data: frame, faster than any settings arrive
+    if (u.pathname === '/first') return send('text/html', page(`<script>window.first = (${FARBLED})(window); addEventListener('message', (e) => { window.frame = e.data }); document.write('<iframe src="data:text/html,' + encodeURIComponent('<script>parent.postMessage((' + ${JSON.stringify(FARBLED)} + ')(window), "*")<' + '/script>') + '"></iframe>')</script>`))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
       const [ai, all, ask, dir] = { ar: ['\u0648\u0636\u0639 AI', '\u0627\u0644\u0643\u0644', '\u0623\u0633\u0626\u0644\u0629 \u0623\u062e\u0631\u0649', 'rtl'], ja: ['AI \u30e2\u30fc\u30c9', '\u3059\u3079\u3066', '\u95a2\u9023\u3059\u308b\u8cea\u554f', 'ltr'] }[u.searchParams.get('hl')] || ['AI Mode', 'All', 'People also ask', 'ltr']
@@ -389,6 +391,10 @@ try {
   await p.close(); p = await open('https://blog.example/')
   const other = await p.run(fingerprint)
   check('... different for another site', !f.plugins || other.names !== f.names)
+  await p.close(); p = await open('https://news.example/first')
+  await until(() => p.run('window.frame !== undefined'), 5000)
+  const first = await p.run('[window.first, window.frame]')
+  check('a page\'s first script is too late to read real values, in a data: frame too', first[0] === true && first[1] === true, first)
   await p.close(); p = await open('https://web.whatsapp.com/')
   check("sites on Brave's exception list get the real value", await p.run('navigator.hardwareConcurrency') === await p.run(`new Promise((r) => { new Worker(URL.createObjectURL(new Blob(['postMessage(navigator.hardwareConcurrency)']))).onmessage = (e) => r(e.data) })`), [await p.run('navigator.hardwareConcurrency'), os.cpus().length])
   await p.close(); await site('news.example', { fingerprinting: 'off' }); p = await open('https://news.example/')
@@ -455,10 +461,13 @@ try {
     p = await open('https://shop.example/widget')
     let seenInside = await inside(p); let outer = await own(p)
     check('check inside a page: its frames see the real browser', untouched(seenInside?.widget) && untouched(seenInside?.blank), seenInside)
+    check('... from the first moment', seenInside?.early === 0, seenInside)
     check('... and the page around it stays protected', outer.farbled && outer.gpc && outer.languages === 1, outer)
     await p.close(); p = await open('https://shop.example/verify')
     seenInside = await inside(p); outer = await own(p)
     check('full-page check: nothing is changed or injected', untouched(outer) && untouched(seenInside?.widget), [outer, seenInside])
+    const blanks = await p.run(`new Promise((done) => { let early = 0; const f = document.body.appendChild(document.createElement('iframe')); const look = () => { if ((${FARBLED})(f.contentWindow)) early++ }; look(); const watch = setInterval(look, 1); setTimeout(() => { clearInterval(watch); f.remove(); done(early) }, 600) })`)
+    check('... nor in its blank frames, from the first moment', blanks === 0, blanks)
     await p.close(); p = await open('https://shop.example/verify?passed')
     outer = await until(async () => { const v = await own(p); return v.farbled && v }, 4000)
     check('... protections are back once it is passed', outer?.farbled && outer.gpc && outer.languages > 1, outer)
@@ -685,7 +694,7 @@ try {
     githubLimit = true
     const limited = await msg({ type: 'checkUpdate' })
     check('GitHub refusing for an hour is no error', !limited.error && limited.release?.version === '99.0.0' && !!limited.release.sha256, limited)
-    if (!ff) await ui.run('chrome.storage.local.remove("update")')
+    if (!ff) await ui.run('new Promise((r) => { const o = indexedDB.open("updater", 1); o.onsuccess = () => { const t = o.result.transaction("kv", "readwrite"); t.objectStore("kv").delete("check"); t.oncomplete = () => { o.result.close(); r() } } })')
     if (!ff) { const fresh = await msg({ type: 'checkUpdate' }); check('... even the first time, for a download', !fresh.error && fresh.release?.version === '99.0.0' && fresh.release.sha256 === null, fresh) }
     githubLimit = false
     await msg({ type: 'checkUpdate' })

@@ -4,174 +4,273 @@
 //   third_party/blink/renderer/platform/brave_audio_farbling_helper.cc
 //
 // Must remain completely self-contained: executed in the page's MAIN world
-// (via chrome.scripting.executeScript in MV3 or serialized via toString() in MV2).
-export function pageProtections ({ farbling, gpc, forceEnglish }) {
+// (as content/early.js in MV3, or serialized via toString() in MV2).
+//
+// It shares that world with the page, which can replace any built-in at any time to
+// be handed a real value, an original function or the token. Hence the rules here:
+//   * built-ins are taken once, at the start, and called through apply()
+//   * no for...of, destructured or spread lists, and no methods of lists, strings or maps
+//   * handlers and descriptors have no prototype: Object.prototype is the page's too
+//   * the token only meets operators and lists written out here, never a function
+//
+// config: { farbling: { token: four 32-bit numbers, exceptions, reduceLanguage } | null,
+//           gpc, forceEnglish, word, hook }. word and hook are secrets of this site:
+// see installed() and arm(). (token: null keeps the made-up values of the start.)
+//
+// The site's settings take a moment to arrive, and a fast page would be done reading by
+// then. So this runs without a config first: everything is on, with values made up for
+// this one document. content.js offers a secret name, before any script of the page has
+// run, and sends the settings under it: see settle().
+export function pageProtections (config) {
+  'use strict'
   const win = window
+  let pending = !config
+  let { farbling, gpc, forceEnglish, word: WORD, hook: HOOK } = config || { __proto__: null, farbling: { __proto__: null, token: win.crypto.getRandomValues(new win.Uint32Array(4)), exceptions: [], reduceLanguage: true } }
+  const { Proxy, Map, WeakMap, WeakSet, BigInt, Number, String, Uint8Array, Float32Array, MutationObserver } = win
+  const { apply, construct, getPrototypeOf, ownKeys, get: readProperty, has: hasProperty } = win.Reflect
+  const { defineProperty, getOwnPropertyDescriptor: descriptorOf, freeze, create } = win.Object
+  const { floor, log10 } = win.Math
+  const { bind } = win.Function.prototype
+  const { charCodeAt, toLowerCase, toUpperCase, indexOf, substring } = win.String.prototype
+  const { then } = win.Promise.prototype
+  const { addEventListener: listen } = win.EventTarget.prototype
+  const { stopImmediatePropagation, preventDefault } = win.Event.prototype
+  const { dispatchEvent: dispatch } = win.EventTarget.prototype
+  const { parse } = win.JSON
+  const arrayValues = win.Array.prototype.values
+  const { iterator, toStringTag } = win.Symbol
+
+  const getterOf = (obj, prop) => {
+    for (let o = obj; o; o = getPrototypeOf(o)) { const d = descriptorOf(o, prop); if (d) return d.get }
+  }
+  const read = (getter, self) => apply(getter, self, [])
+  const TA = getPrototypeOf(Uint8Array.prototype)
+  const lengthOf = getterOf(TA, 'length')
+  const bufferOf = getterOf(TA, 'buffer')
+  const offsetOf = getterOf(TA, 'byteOffset')
+  const bytesOf = getterOf(TA, 'byteLength')
+  const size = (typed) => apply(lengthOf, typed, [])
+
+  // Collections whose methods the page can't reach
+  const { get: mapGet, set: mapSet, has: mapHas } = Map.prototype
+  const { get: weakGet, set: weakSet } = WeakMap.prototype
+  const { has: setHas, add: setAdd, delete: setDelete } = WeakSet.prototype
+  const newMap = () => { const m = new Map(); return { get: (k) => apply(mapGet, m, [k]), set: (k, v) => { apply(mapSet, m, [k, v]) }, has: (k) => apply(mapHas, m, [k]) } }
+  const newWeakMap = () => { const m = new WeakMap(); return { get: (k) => apply(weakGet, m, [k]), set: (k, v) => { apply(weakSet, m, [k, v]) } } }
+  const newWeakSet = () => { const s = new WeakSet(); return { has: (k) => apply(setHas, s, [k]), add: (k) => { apply(setAdd, s, [k]) }, delete: (k) => { apply(setDelete, s, [k]) } } }
+
+  // Adds to a list without asking Array.prototype (it could have a setter for the place)
+  const put = (list, value) => { defineProperty(list, list.length, { __proto__: null, value, writable: true, enumerable: true, configurable: true }) }
+  const each = (list, fn) => { for (let i = 0; i < list.length; i++) fn(list[i], i) }
+  const includes = (list, value) => { for (let i = 0; i < list.length; i++) if (list[i] === value) return true; return false }
+  const copyOf = (list, from) => { const out = []; for (let i = from || 0; i < list.length; i++) put(out, list[i]); return out }
+
+  // Until the settings are here: what was changed, to put back what they don't want
+  let changes = []
+  let part = ''
+  const note = (obj, prop, key, desc) => { if (pending) put(changes, { __proto__: null, part, obj, prop, key, desc, ours: descriptorOf(obj, prop)[key] }) }
+  const undo = (c) => {
+    try {
+      const now = descriptorOf(c.obj, c.prop)
+      if (!now || now[c.key] !== c.ours) return // the page has put its own there
+      if (c.desc) defineProperty(c.obj, c.prop, { __proto__: null, ...c.desc })
+      else delete c.obj[c.prop]
+    } catch (_) {}
+  }
+
+  // getter(real value, object)
   const define = (obj, prop, getter) => {
     try {
-      const desc = Object.getOwnPropertyDescriptor(obj, prop)
+      const desc = descriptorOf(obj, prop)
       if (!desc || !desc.get) return
-      Object.defineProperty(obj, prop, { ...desc, get: new Proxy(desc.get, { apply: (t, self, args) => prop === 'contentWindow' && args[0] === WORD ? WORD : getter.call(self, Reflect.apply(t, self, args)) }) })
+      const get = new Proxy(desc.get, { __proto__: null, apply: (t, self, args) => WORD && prop === 'contentWindow' && args[0] === WORD ? WORD : getter(apply(t, self, args), self) })
+      defineProperty(obj, prop, { __proto__: null, get, set: desc.set, enumerable: desc.enumerable, configurable: desc.configurable })
+      note(obj, prop, 'get', desc)
     } catch (_) {}
   }
   const wrap = (obj, name, fn) => {
     try {
       const orig = obj[name]
       if (typeof orig !== 'function') return
-      obj[name] = new Proxy(orig, { apply: (t, self, args) => fn(t, self, args) })
+      const desc = descriptorOf(obj, name)
+      defineProperty(obj, name, { __proto__: null, value: new Proxy(orig, { __proto__: null, apply: fn }), writable: true, enumerable: desc ? desc.enumerable : true, configurable: true })
+      note(obj, name, 'value', desc)
+    } catch (_) {}
+  }
+  const wrapSetter = (obj, prop, fn) => {
+    try {
+      const desc = descriptorOf(obj, prop)
+      if (!desc || !desc.set) return
+      defineProperty(obj, prop, { __proto__: null, get: desc.get, set: new Proxy(desc.set, { __proto__: null, apply: fn }), enumerable: desc.enumerable, configurable: desc.configurable })
+      note(obj, prop, 'set', desc)
     } catch (_) {}
   }
 
-  if (gpc && navigator.globalPrivacyControl !== true) {
-    Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, configurable: true, enumerable: true })
-  }
   // Plus option: English (US) everywhere a page can read the language. Only the
   // default changes: a page that names a language, for a date or a request, gets it.
   function english (w) {
     const NP = w.Navigator && w.Navigator.prototype
     if (NP) {
       define(NP, 'language', () => 'en-US')
-      define(NP, 'languages', () => Object.freeze(['en-US', 'en']))
+      define(NP, 'languages', () => freeze(['en-US', 'en']))
     }
-    const localized = (args, at) => {
-      const l = args[at]
-      if (l !== undefined && !(Array.isArray(l) && !l.length)) return args
-      const out = Array.from(args)
-      while (out.length < at) out.push(undefined)
-      out[at] = 'en-US'
+    const canonical = w.Intl.getCanonicalLocales
+    // Names no language the browser knows, like {} or 'xx': it would use its own
+    const localized = (Real, args, at) => {
+      let named = []
+      // read once: a page's object could answer differently the second time
+      if (args[at] !== undefined) named = apply(canonical, undefined, [args[at]])
+      const known = named.length && Real ? apply(Real.supported, Real.ctor, [named]) : named
+      const out = copyOf(args)
+      while (out.length < at) put(out, undefined)
+      const value = known.length ? named : 'en-US'
+      if (out.length > at) out[at] = value
+      else put(out, value)
       return out
     }
-    for (const name of ['Collator', 'DateTimeFormat', 'DurationFormat', 'ListFormat', 'NumberFormat', 'PluralRules', 'RelativeTimeFormat', 'Segmenter']) {
+    const reals = { __proto__: null }
+    each(['Collator', 'DateTimeFormat', 'DurationFormat', 'ListFormat', 'NumberFormat', 'PluralRules', 'RelativeTimeFormat', 'Segmenter'], (name) => {
       try {
         const Real = w.Intl[name]
-        if (typeof Real !== 'function') continue
+        if (typeof Real !== 'function') return
+        const real = reals[name] = { ctor: Real, supported: Real.supportedLocalesOf }
         const Ours = new Proxy(Real, {
-          apply: (t, self, args) => Reflect.apply(t, self, localized(args, 0)),
-          construct: (t, args, target) => Reflect.construct(t, localized(args, 0), target === Ours ? t : target)
+          __proto__: null,
+          apply: (t, self, args) => apply(t, self, localized(real, args, 0)),
+          construct: (t, args, target) => construct(t, localized(real, args, 0), target === Ours ? t : target)
         })
         w.Intl[name] = Ours
-        Object.defineProperty(Real.prototype, 'constructor', { value: Ours, writable: true, enumerable: false, configurable: true })
+        defineProperty(Real.prototype, 'constructor', { __proto__: null, value: Ours, writable: true, enumerable: false, configurable: true })
       } catch (_) {}
-    }
-    for (const [ctor, at, names] of [
-      ['Date', 0, ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']],
-      ['Number', 0, ['toLocaleString']], ['BigInt', 0, ['toLocaleString']],
-      ['String', 0, ['toLocaleUpperCase', 'toLocaleLowerCase']], ['String', 1, ['localeCompare']]
-    ]) for (const name of names) if (w[ctor]) wrap(w[ctor].prototype, name, (t, self, args) => Reflect.apply(t, self, localized(args, at)))
+    })
+    const local = (obj, name, at, as) => { if (obj) wrap(obj.prototype, name, (t, self, args) => apply(t, self, localized(reals[as], args, at))) }
+    each(['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString'], (name) => local(w.Date, name, 0, 'DateTimeFormat'))
+    local(w.Number, 'toLocaleString', 0, 'NumberFormat')
+    local(w.BigInt, 'toLocaleString', 0, 'NumberFormat')
+    each(['toLocaleUpperCase', 'toLocaleLowerCase'], (name) => local(w.String, name, 0, 'Collator'))
+    local(w.String, 'localeCompare', 1, 'Collator')
 
     // Requests made by scripts: Chrome's rules leave those alone (shared/language.js)
     const HEADER = 'Accept-Language'
     const VALUE = 'en-US,en;q=0.9'
     const XP = w.XMLHttpRequest && w.XMLHttpRequest.prototype
     if (XP) {
-      const chosen = new WeakSet()
+      const chosen = newWeakSet()
       const set = XP.setRequestHeader
-      wrap(XP, 'open', (t, self, args) => { chosen.delete(self); return Reflect.apply(t, self, args) })
+      wrap(XP, 'open', (t, self, args) => { chosen.delete(self); return apply(t, self, args) })
       wrap(XP, 'setRequestHeader', (t, self, args) => {
-        if (String(args[0]).toLowerCase() === 'accept-language') chosen.add(self)
-        return Reflect.apply(t, self, args)
+        const name = args.length ? String(args[0]) : ''
+        const r = apply(t, self, args.length > 1 ? [name, args[1]] : args)
+        if (apply(toLowerCase, name, []) === 'accept-language') chosen.add(self)
+        return r
       })
       wrap(XP, 'send', (t, self, args) => {
-        if (!chosen.has(self)) try { Reflect.apply(set, self, [HEADER, VALUE]) } catch (_) {}
-        return Reflect.apply(t, self, args)
+        if (!chosen.has(self)) try { apply(set, self, [HEADER, VALUE]) } catch (_) {}
+        return apply(t, self, args)
       })
     }
     const { Headers, Request } = w
+    const { has, set } = Headers.prototype
+    const headersOf = getterOf(Request.prototype, 'headers')
     wrap(w, 'fetch', (t, self, args) => {
       let out = args
       try {
-        const [input, init] = args
-        const headers = new Headers((init && init.headers) || (input instanceof Request ? input.headers : undefined))
-        if (!headers.has(HEADER)) { headers.set(HEADER, VALUE); out = [input, { ...init, headers }] }
+        const input = args[0]
+        const init = args[1]
+        const given = init && init.headers
+        const headers = given ? new Headers(given) : input instanceof Request ? new Headers(read(headersOf, input)) : new Headers()
+        if (!apply(has, headers, [HEADER])) { apply(set, headers, [HEADER, VALUE]); out = [input, { ...init, headers }] }
       } catch (_) {}
-      return Reflect.apply(t, self, out)
+      return apply(t, self, out)
     })
   }
-  if (!farbling) {
-    if (forceEnglish) english(win)
-    return
+
+  // Is this kind of change wanted? Those that follow in the code are of that kind.
+  const on = (name) => {
+    part = name
+    if (!farbling) return false
+    return name === 'language' ? farbling.reduceLanguage : !includes(farbling.exceptions, name)
   }
 
-  const exceptions = new Set(farbling.exceptions || [])
-  const on = (name) => !exceptions.has(name)
-
   // ---- token (BraveSessionCache::farbling_token: 128 bits) ----
-  const M64 = (1n << 64n) - 1n
-  const tokenBytes = new Uint8Array(16)
-  for (let i = 0; i < 16; i++) tokenBytes[i] = parseInt(farbling.token.substr(i * 2, 2), 16)
-  const u64le = (b, off) => { let v = 0n; for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(b[off + i]); return v }
-  const tokenHigh = u64le(tokenBytes, 0)
-  const tokenLow = u64le(tokenBytes, 8)
+  const M64 = 0xFFFFFFFFFFFFFFFFn
+  let TOKEN = farbling ? farbling.token : [0, 0, 0, 0]
+  const big32 = (n) => { let v = 0n; for (let i = 31; i >= 0; i--) v = (v << 1n) | ((n >>> i) & 1 ? 1n : 0n); return v }
+  let tokenHigh
+  let tokenLow
+  const halves = () => { tokenHigh = (big32(TOKEN[0]) << 32n) | big32(TOKEN[1]); tokenLow = (big32(TOKEN[2]) << 32n) | big32(TOKEN[3]) }
+  halves()
+  // Something made from the token, made again when that changes
+  let age = 0
+  const fromToken = (make) => { let made = -1; let v; return () => { if (made !== age) { made = age; v = make() } return v } }
+  const u64le = (b) => { let v = 0n; for (let i = 7; i >= 0; i--) v = (v << 8n) | BigInt(b[i]); return v }
 
   // lfsr_next
   const lfsrNext = (v) => ((v >> 1n) | (((v << 62n) ^ (v << 61n)) & 0xC000000000000000n)) & M64
 
   // ---- synchronous SHA-256 / HMAC (crypto::hmac::SignSha256) ----
-  const K = new Uint32Array([0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2])
-  function sha256 (chunks) {
-    const H = new Uint32Array([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
-    const W = new Uint32Array(64)
-    const block = new Uint8Array(64)
-    let fill = 0
-    let total = 0
-    const compress = (b, o) => {
-      for (let i = 0; i < 16; i++) W[i] = (b[o + i * 4] << 24) | (b[o + i * 4 + 1] << 16) | (b[o + i * 4 + 2] << 8) | b[o + i * 4 + 3]
-      for (let i = 16; i < 64; i++) {
-        const a = W[i - 15]; const d = W[i - 2]
-        const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3)
-        const s1 = ((d >>> 17) | (d << 15)) ^ ((d >>> 19) | (d << 13)) ^ (d >>> 10)
-        W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0
-      }
-      let [a, bb, c, d, e, f, g, h] = H
-      for (let i = 0; i < 64; i++) {
-        const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
-        const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0
-        const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
-        const t2 = (S0 + ((a & bb) ^ (a & c) ^ (bb & c))) | 0
-        h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = bb; bb = a; a = (t1 + t2) | 0
-      }
-      H[0] += a; H[1] += bb; H[2] += c; H[3] += d; H[4] += e; H[5] += f; H[6] += g; H[7] += h
+  const K = [0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5, 0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174, 0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da, 0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967, 0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85, 0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070, 0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3, 0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2]
+  // Written out, so that filling it never goes through Array.prototype
+  const W = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+  // The next state after the block in W[0..15]
+  function compress (S) {
+    for (let i = 16; i < 64; i++) {
+      const a = W[i - 15]; const d = W[i - 2]
+      const s0 = ((a >>> 7) | (a << 25)) ^ ((a >>> 18) | (a << 14)) ^ (a >>> 3)
+      const s1 = ((d >>> 17) | (d << 15)) ^ ((d >>> 19) | (d << 13)) ^ (d >>> 10)
+      W[i] = (W[i - 16] + s0 + W[i - 7] + s1) | 0
     }
-    const update = (data) => {
-      let i = 0
-      total += data.length
-      if (fill) {
-        while (fill < 64 && i < data.length) block[fill++] = data[i++]
-        if (fill < 64) return
-        compress(block, 0); fill = 0
-      }
-      for (; i + 64 <= data.length; i += 64) compress(data, i)
-      while (i < data.length) block[fill++] = data[i++]
+    let a = S[0]; let b = S[1]; let c = S[2]; let d = S[3]; let e = S[4]; let f = S[5]; let g = S[6]; let h = S[7]
+    for (let i = 0; i < 64; i++) {
+      const S1 = ((e >>> 6) | (e << 26)) ^ ((e >>> 11) | (e << 21)) ^ ((e >>> 25) | (e << 7))
+      const t1 = (h + S1 + ((e & f) ^ (~e & g)) + K[i] + W[i]) | 0
+      const S0 = ((a >>> 2) | (a << 30)) ^ ((a >>> 13) | (a << 19)) ^ ((a >>> 22) | (a << 10))
+      const t2 = (S0 + ((a & b) ^ (a & c) ^ (b & c))) | 0
+      h = g; g = f; f = e; e = (d + t1) | 0; d = c; c = b; b = a; a = (t1 + t2) | 0
     }
-    for (const c of chunks) update(c)
-    const bits = total * 8
-    const pad = new Uint8Array(((fill < 56) ? 56 : 120) - fill + 8)
-    pad[0] = 0x80
-    const dv = new DataView(pad.buffer)
-    dv.setUint32(pad.length - 8, Math.floor(bits / 2 ** 32))
-    dv.setUint32(pad.length - 4, bits >>> 0)
-    update(pad)
-    const out = new Uint8Array(32)
-    for (let i = 0; i < 8; i++) { out[i * 4] = H[i] >>> 24; out[i * 4 + 1] = H[i] >>> 16; out[i * 4 + 2] = H[i] >>> 8; out[i * 4 + 3] = H[i] }
+    return [(S[0] + a) | 0, (S[1] + b) | 0, (S[2] + c) | 0, (S[3] + d) | 0, (S[4] + e) | 0, (S[5] + f) | 0, (S[6] + g) | 0, (S[7] + h) | 0]
+  }
+  const keyed = (pad) => {
+    for (let i = 0; i < 16; i++) W[i] = (i < 4 ? TOKEN[i] ^ pad : pad) | 0
+    return compress([0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19])
+  }
+  let INNER = keyed(0x36363636)
+  let OUTER = keyed(0x5c5c5c5c)
+  // data: bytes by position. Returns 32 bytes.
+  function hmac (data, length) {
+    let S = INNER
+    let at = 0
+    for (; at + 64 <= length; at += 64) {
+      for (let i = 0; i < 16; i++) { const o = at + i * 4; W[i] = (data[o] << 24) | (data[o + 1] << 16) | (data[o + 2] << 8) | data[o + 3] }
+      S = compress(S)
+    }
+    const byte = (i) => i < length ? data[i] : i === length ? 0x80 : 0
+    const bits = (length + 64) * 8
+    for (const end = at + (length - at < 56 ? 64 : 128); at < end; at += 64) {
+      for (let i = 0; i < 16; i++) { const o = at + i * 4; W[i] = (byte(o) << 24) | (byte(o + 1) << 16) | (byte(o + 2) << 8) | byte(o + 3) }
+      if (at + 64 === end) { W[14] = ((bits - bits % 4294967296) / 4294967296) | 0; W[15] = (bits % 4294967296) | 0 }
+      S = compress(S)
+    }
+    for (let i = 0; i < 16; i++) W[i] = i < 8 ? S[i] : i === 8 ? 0x80000000 | 0 : i === 15 ? 768 : 0
+    S = compress(OUTER)
+    const out = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for (let i = 0; i < 32; i++) out[i] = (S[i >> 2] >>> (24 - (i & 3) * 8)) & 255
     return out
   }
-  const ipad = new Uint8Array(64).fill(0x36); const opad = new Uint8Array(64).fill(0x5c)
-  for (let i = 0; i < 16; i++) { ipad[i] ^= tokenBytes[i]; opad[i] ^= tokenBytes[i] }
-  const hmac = (data) => sha256([opad, sha256([ipad, data])])
 
   // ---- PerturbPixelsInternal ----
-  const busy = new WeakSet()
   function perturbPixels (data) {
-    if (!data || !data.length) return
-    const bytes = new Uint8Array(data.buffer, data.byteOffset, data.byteLength)
-    const pixelCount = BigInt(Math.floor(bytes.length / 4))
+    if (!data) return
+    const bytes = new Uint8Array(read(bufferOf, data), read(offsetOf, data), read(bytesOf, data))
+    const length = size(bytes)
+    const pixelCount = BigInt(floor(length / 4))
     if (pixelCount === 0n) return
-    const key = hmac(bytes)
-    let v = u64le(key, 0)
-    for (const k of key) {
-      let bit = k
+    const key = hmac(bytes, length)
+    let v = u64le(key)
+    for (let n = 0; n < 32; n++) {
+      let bit = key[n]
       for (let j = 0; j < 16; j++) {
-        if (j % 8 === 0) bit = k
+        if (j % 8 === 0) bit = key[n]
         const channel = v % 3n
         const idx = Number(4n * (v % pixelCount) + channel)
         bytes[idx] = bytes[idx] ^ (bit & 1)
@@ -184,7 +283,9 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
   // ---- GenerateRandomString ----
   const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'
   function randomString (seed, length) {
-    let v = u64le(hmac(new TextEncoder().encode(seed)), 0)
+    const bytes = []
+    for (let i = 0; i < seed.length; i++) { const c = apply(charCodeAt, seed, [i]); put(bytes, c & 255); put(bytes, c >> 8) }
+    let v = u64le(hmac(bytes, bytes.length))
     let s = ''
     for (let i = 0; i < length; i++) { s += LETTERS[Number(v % 62n)]; v = lfsrNext(v) }
     return s
@@ -201,15 +302,15 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
       return z ^ (z >> 31n)
     }
   }
-  const farbledIntCache = new Map()
+  let farbledIntCache = newMap()
   const farbleInteger = (key, spoof, min, max) => {
     if (!farbledIntCache.has(key)) farbledIntCache.set(key, Number(prng(key)() % BigInt(1 + max - min)) + min)
     return farbledIntCache.get(key) + spoof
   }
 
   const shuffled = (list, random) => {
-    const a = Array.from(list)
-    for (let i = a.length - 1; i > 0; i--) { const j = Number(random() % BigInt(i + 1)); [a[i], a[j]] = [a[j], a[i]] }
+    const a = copyOf(list)
+    for (let i = a.length - 1; i > 0; i--) { const j = Number(random() % BigInt(i + 1)); const x = a[i]; a[i] = a[j]; a[j] = x }
     return a
   }
   // allowed_desktop_screen_sizes in chrome_client_impl.cc
@@ -217,202 +318,414 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
   // The WebGL2 limits Brave lowers by one or not (webgl2_rendering_context_base.cc)
   const WEBGL2_LIMITS = [0x8B4A, 0x8A2B, 0x9122, 0x8B4B, 0x8C8A, 0x8B49, 0x8A2D, 0x9125, 0x8A2F, 0x8A2E, 0x8A31, 0x8A33]
 
-  // A browser object with some of its values replaced
-  const standIn = (real, values) => new Proxy(real, {
-    get (t, key) {
-      if (Object.prototype.hasOwnProperty.call(values, key)) return values[key]
-      const v = Reflect.get(t, key, t)
-      return typeof v === 'function' && key !== 'constructor' ? v.bind(t) : v
-    }
-  })
+  const own = (t, key) => { const v = readProperty(t, key, t); return typeof v === 'function' && key !== 'constructor' ? apply(bind, v, [t]) : v }
+  // A browser object with some of its values replaced (values: no prototype)
+  const standIn = (real, values) => new Proxy(real, { __proto__: null, get: (t, key) => key in values ? values[key] : own(t, key) })
+  const isIndex = (key) => { for (let i = 0; i < key.length; i++) if (!(key[i] >= '0' && key[i] <= '9')) return false; return key.length > 0 }
   // The same for the lists in navigator.plugins: entries by position and by name
-  function listOf (real, items, nameOf, values) {
-    const named = new Map()
-    for (const x of items) if (!named.has(nameOf(x))) named.set(nameOf(x), x)
+  function listOf (real, items, names, values) {
+    const named = newMap()
+    each(items, (x, i) => { if (!named.has(names[i])) named.set(names[i], x) })
     const all = {
+      __proto__: null,
       length: items.length,
       item: (i) => items[i >>> 0] || null,
       namedItem: (name) => named.get(String(name)) || null,
-      [Symbol.iterator]: () => items[Symbol.iterator](),
-      ...values
+      [iterator]: () => apply(arrayValues, items, [])
     }
-    const entry = (key) => typeof key !== 'string' ? undefined : /^\d+$/.test(key) ? items[key] : named.get(key)
+    each(ownKeys(values), (k) => { all[k] = values[k] })
+    const entry = (key) => typeof key !== 'string' ? undefined : isIndex(key) ? (key < items.length ? items[key] : undefined) : named.get(key)
     return new Proxy(real, {
+      __proto__: null,
       get: (t, key) => {
-        if (Object.prototype.hasOwnProperty.call(all, key)) return all[key]
+        if (key in all) return all[key]
         const x = entry(key)
         if (x) return x
-        if (Reflect.getOwnPropertyDescriptor(t, key)) return undefined // an entry that isn't in our list
-        const v = Reflect.get(t, key, t)
-        return typeof v === 'function' && key !== 'constructor' ? v.bind(t) : v
+        if (descriptorOf(t, key)) return undefined // an entry that isn't in our list
+        return own(t, key)
       },
-      has: (t, key) => !!entry(key) || (!Reflect.getOwnPropertyDescriptor(t, key) && Reflect.has(t, key)),
-      ownKeys: () => [...new Set([...items.keys()].map(String).concat([...named.keys()].filter(Boolean)))],
-      getOwnPropertyDescriptor: (t, key) => { const x = entry(key); return x && { value: x, writable: false, enumerable: /^\d+$/.test(key), configurable: true } }
+      has: (t, key) => !!entry(key) || (!descriptorOf(t, key) && hasProperty(t, key)),
+      ownKeys: () => {
+        const keys = []
+        each(items, (_, i) => put(keys, '' + i))
+        each(names, (n) => { if (n && !includes(keys, n)) put(keys, n) })
+        return keys
+      },
+      getOwnPropertyDescriptor: (t, key) => { const x = entry(key); return x && { __proto__: null, value: x, writable: false, enumerable: isIndex(key), configurable: true } }
     })
   }
-  // FarblePlugins (dom_plugin_array.cc)
-  function farblePlugins (real) {
+  // FarblePlugins (dom_plugin_array.cc). about: the native getters of a plugin
+  function farblePlugins (real, about) {
     const random = prng(11)
     const pick = (list) => list[Number(random() % BigInt(list.length))]
-    const nameOf = (x) => x.name
-    const plugin = (model, name, filename, description, types, about, suffix) => {
-      const p = listOf(model, types.map((type) => standIn(model[0], { type, description: about, suffixes: suffix, get enabledPlugin () { return p } })), (x) => x.type, { name, filename, description })
-      return p
+    const plugin = (model, name, filename, description, types, text, suffix) => {
+      const kinds = []
+      each(types, (type) => put(kinds, standIn(model[0], { __proto__: null, type, description: text, suffixes: suffix, get enabledPlugin () { return p } })))
+      const p = listOf(model, kinds, types, { __proto__: null, name, filename, description })
+      return { name, p }
     }
-    const list = Array.from(real, (p) => {
-      if (!p[0] || (p.name !== 'Chrome PDF Plugin' && p.name !== 'Chrome PDF Viewer')) return p
-      const name = pick(['Chrome ', 'Chromium ', 'Brave ', 'Web ', 'Browser ', 'OpenSource ', 'Online ', 'JavaScript ', '']) +
+    const list = []
+    let model = null
+    each(real, (p) => {
+      const name = read(about.name, p)
+      if (!model && p[0]) model = p
+      if (!p[0] || (name !== 'Chrome PDF Plugin' && name !== 'Chrome PDF Viewer')) { put(list, { name, p }); return }
+      const ours = pick(['Chrome ', 'Chromium ', 'Brave ', 'Web ', 'Browser ', 'OpenSource ', 'Online ', 'JavaScript ', '']) +
         pick(['PDF ', 'Portable Document Format ', 'portable-document-format ', 'document ', 'doc ', 'PDF and PS ', 'com.adobe.pdf ']) +
         pick(['Viewer', 'Renderer', 'Display', 'Plugin', 'plug-in', 'plug in', 'extension', ''])
-      return plugin(p, name, randomString(p.filename, 32), p.description, ['application/pdf', 'text/pdf'], p.description, 'pdf')
+      const text = read(about.description, p)
+      put(list, plugin(p, ours, randomString(read(about.filename, p), 32), text, ['application/pdf', 'text/pdf'], text, 'pdf'))
     })
-    const model = Array.from(real).find((p) => p[0])
-    if (model) for (const [n, a, b, c] of [[1, 8, 16, 32], [2, 7, 15, 31]]) list.push(plugin(model, randomString(`PLUGIN_${n}_NAME`, a), randomString(`PLUGIN_${n}_FILENAME`, b), randomString(`PLUGIN_${n}_DESCRIPTION`, c), ['', ''], randomString(`MIME_${n}_DESCRIPTION`, 32), randomString(`PLUGIN_${n}_EXTENSION`, 3)))
-    return listOf(real, shuffled(list, random), nameOf, {})
+    const madeUp = (n, a, b, c) => put(list, plugin(model, randomString('PLUGIN_' + n + '_NAME', a), randomString('PLUGIN_' + n + '_FILENAME', b), randomString('PLUGIN_' + n + '_DESCRIPTION', c), ['', ''], randomString('MIME_' + n + '_DESCRIPTION', 32), randomString('PLUGIN_' + n + '_EXTENSION', 3)))
+    if (model) { madeUp(1, 8, 16, 32); madeUp(2, 7, 15, 31) }
+    const items = []
+    const names = []
+    each(shuffled(list, random), (x) => { put(items, x.p); put(names, x.name) })
+    return listOf(real, items, names, { __proto__: null })
   }
 
-  // Has this window been farbled, maybe by another copy of this function? Nothing
-  // a page could look for is left behind: our contentWindow getter answers to a
-  // word only we know. Not the token itself, in case a page replaced the getter.
-  const WORD = randomString('shields-installed', 24)
-  function installed (w) {
+  // Has this window been protected, maybe by another copy of this function? Nothing a
+  // page could look for is left behind: our contentWindow getter answers to a word only
+  // we know. In an SVG document createElement() would make something else.
+  const XHTML = 'http://www.w3.org/1999/xhtml'
+  const { createElementNS } = win.Document.prototype
+  const make = (doc, name) => apply(createElementNS, doc, [XHTML, name])
+  function installed (w, doc) {
+    if (!WORD) return false
     try {
-      const { get } = Object.getOwnPropertyDescriptor(w.HTMLIFrameElement.prototype, 'contentWindow')
-      return Reflect.apply(get, w.document.createElement('iframe'), [WORD]) === WORD
-    } catch (_) { return true } // another site's window
+      const { get } = descriptorOf(w.HTMLIFrameElement.prototype, 'contentWindow')
+      return apply(get, make(doc, 'iframe'), [WORD]) === WORD
+    } catch (_) { return false }
   }
 
-  function install (w) {
-    if (!w || installed(w)) return
-    if (forceEnglish) english(w)
+  // ---------------- frames and windows ----------------
+  // A page can reach a new same-origin frame before any content script runs in it: at
+  // window[0] as soon as it's in the page. So every way to put one there is followed by
+  // a look at the window's frames, as Brave does natively.
+  const ownerOf = getterOf(win.Node.prototype, 'ownerDocument')
+  const viewOf = getterOf(win.Document.prototype, 'defaultView')
+  const stateOf = getterOf(win.Document.prototype, 'readyState')
+  const startOf = getterOf(win.Range.prototype, 'startContainer')
+  const eventView = getterOf(win.UIEvent.prototype, 'view')
+  const countOf = getterOf(win, 'length')
+  const closedOf = getterOf(win, 'closed')
+  const observe = MutationObserver.prototype.observe
+  const disconnect = MutationObserver.prototype.disconnect
+  const seen = newWeakSet() //    documents that are being watched
+  const watchers = newWeakMap() // document -> puts its listeners (back) in place
+  const known = newWeakMap() //   window -> its frames that have been looked at
+  let opened = [] //              windows opened by script
 
+  function sweep (w, again) {
+    if (!w) return
+    let frames = known.get(w)
+    if (!frames) known.set(w, (frames = { __proto__: null }))
+    const n = read(countOf, w)
+    for (let i = 0; i < n; i++) {
+      const f = w[i]
+      if (!again && frames[i] === f) continue
+      frames[i] = f
+      try { install(f) } catch (_) {}
+    }
+  }
+  const sweepAt = (node) => { try { sweep(read(viewOf, read(ownerOf, node) || node)) } catch (_) {} }
+
+  // Frames nobody's script put there: the parser's, and those that go to a new page
+  function arm (w, doc) {
+    // Every frame again: Firefox gives a blank one a second document a little later
+    const look = () => sweep(w, true)
+    // From content.js in a frame or window of this site: its document is new, and no
+    // script of the page has run in it yet. The event brings its window, which can be
+    // in a shadow tree: those aren't in the list of frames.
+    const arrived = (event) => {
+      if (!idle) apply(preventDefault, event, []) // taken care of
+      try { install(read(eventView, event)) } catch (_) {}
+      sweep(w, true)
+      const still = []
+      each(opened, (o) => { try { if (!read(closedOf, o)) { put(still, o); install(o) } } catch (_) {} })
+      opened = still
+    }
+    const parsing = new MutationObserver(look) // called before the parser runs the next script
+    const parsed = () => { look(); apply(disconnect, parsing, []) }
+    const start = () => {
+      apply(listen, doc, ['load', look, true]) // a blank frame reports this while it's being inserted
+      if (HOOK) apply(listen, doc, [HOOK, arrived, true])
+      if (read(stateOf, doc) !== 'loading') return
+      apply(listen, doc, ['DOMContentLoaded', parsed, true])
+      apply(observe, parsing, [doc, { __proto__: null, childList: true, subtree: true }])
+    }
+    watchers.set(doc, start)
+    start()
+    sweep(w)
+  }
+
+  function watchInsertions (w) {
+    const after = (nodeOf) => (t, self, args) => { try { return apply(t, self, args) } finally { sweepAt(nodeOf ? nodeOf(self) : self) } }
+    const methods = (ctor, names, nodeOf) => { const C = w[ctor]; if (C) each(names, (name) => { if (descriptorOf(C.prototype, name)) wrap(C.prototype, name, after(nodeOf)) }) }
+    const setters = (ctor, names) => { const C = w[ctor]; if (C) each(names, (name) => wrapSetter(C.prototype, name, after())) }
+    methods('Node', ['appendChild', 'insertBefore', 'replaceChild'])
+    const inside = ['append', 'prepend', 'replaceChildren', 'moveBefore', 'setHTML', 'setHTMLUnsafe', 'before', 'after', 'replaceWith', 'insertAdjacentElement', 'insertAdjacentHTML']
+    each(['Element', 'Document', 'DocumentFragment', 'ShadowRoot', 'CharacterData', 'DocumentType'], (ctor) => methods(ctor, inside))
+    each(['Element', 'ShadowRoot'], (ctor) => setters(ctor, ['innerHTML', 'outerHTML']))
+    setters('Document', ['body'])
+    setters('HTMLTableElement', ['caption', 'tHead', 'tFoot'])
+    methods('HTMLSelectElement', ['add'])
+    methods('Document', ['execCommand'])
+    methods('Range', ['insertNode', 'surroundContents'], (range) => read(startOf, range))
+
+    // A frame and the script that looks for it can come in one piece: write it in
+    // parts, so that the frame is found first
+    const DP = w.Document.prototype
+    const has = (text, part, from) => apply(indexOf, text, [part, from])
+    const parts = (args) => {
+      let text = ''
+      for (let i = 0; i < args.length; i++) { if (typeof args[i] !== 'string') return null; text += args[i] }
+      const lower = apply(toLowerCase, text, [])
+      if (lower.length !== text.length || (has(lower, '<iframe', 0) < 0 && has(lower, '<frame', 0) < 0 && has(lower, '<object', 0) < 0 && has(lower, '<embed', 0) < 0)) return null
+      const out = []
+      let from = 0
+      for (let at = has(lower, '<script', 0); at >= 0; at = has(lower, '<script', at + 1)) { put(out, apply(substring, text, [from, at])); from = at }
+      put(out, apply(substring, text, [from]))
+      return out
+    }
+    // Opening a document again takes its listeners away
+    const rewatch = (doc) => { try { const start = watchers.get(doc); if (start) start() } catch (_) {} sweepAt(doc) }
+    const write = DP.write
+    each(['write', 'writeln'], (name) => {
+      wrap(DP, name, (t, self, args) => {
+        const list = parts(args)
+        try {
+          if (!list) return apply(t, self, args)
+          each(list, (part, i) => { try { apply(i === list.length - 1 ? t : write, self, [part]) } finally { rewatch(self) } })
+        } finally { rewatch(self) }
+      })
+    })
+    const openedBy = (r) => { try { if (r && typeof r === 'object' && r !== w) { install(r); put(opened, r) } } catch (_) {} return r }
+    wrap(DP, 'open', (t, self, args) => { const r = apply(t, self, args); if (r === self) rewatch(self); else openedBy(r); return r })
+    wrap(w, 'open', (t, self, args) => openedBy(apply(t, self, args)))
+
+    each(['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement', 'HTMLEmbedElement'], (ctor) => {
+      const P = w[ctor] && w[ctor].prototype
+      if (!P) return
+      const reached = (doc) => { try { if (doc) install(read(viewOf, doc)) } catch (_) {} return doc }
+      define(P, 'contentWindow', (cw) => { try { install(cw) } catch (_) {} return cw })
+      define(P, 'contentDocument', reached)
+      wrap(P, 'getSVGDocument', (t, self, args) => reached(apply(t, self, args)))
+    })
+  }
+
+  // ---------------- one window ----------------
+  let idle = false // nothing wanted on this site
+  let windows = [] // protected before the settings were here
+  function install (w) {
+    if (!w || idle) return
+    let doc
+    try { doc = w.document } catch (_) { return } // another site's window
+    if (!doc || seen.has(doc)) return
+    seen.add(doc)
+    const done = installed(w, doc) // the same window can get a second document
+    if (!done) protect(w)
+    arm(w, doc)
+  }
+
+  function protect (w) {
+    if (farbling) try { farble(w) } catch (_) {}
+    part = 'frames'
+    watchInsertions(w)
+    if (pending) put(windows, w)
+    else finish(w)
+  }
+
+  // What can't be taken back, so it waits for the settings
+  function finish (w) {
+    if (farbling && w.Navigator) try { delete w.Navigator.prototype.connection } catch (_) {} // Brave doesn't have it at all
+    if (gpc && w.navigator.globalPrivacyControl !== true) {
+      defineProperty(w.Navigator.prototype, 'globalPrivacyControl', { __proto__: null, get: () => true, configurable: true, enumerable: true })
+    }
+    if (forceEnglish) try { english(w) } catch (_) {}
+  }
+
+  function settle (c) {
+    if (!pending) return
+    pending = false
+    const token = c.farbling && c.farbling.token
+    farbling = c.farbling; gpc = c.gpc; forceEnglish = c.forceEnglish; WORD = c.word
+    idle = !farbling && !gpc && !forceEnglish
+    if (token) {
+      TOKEN = token
+      halves(); INNER = keyed(0x36363636); OUTER = keyed(0x5c5c5c5c)
+      farbledIntCache = newMap(); age++
+    }
+    for (let i = changes.length - 1; i >= 0; i--) if (changes[i].part === 'frames' ? idle : !on(changes[i].part)) undo(changes[i])
+    each(windows, (w) => { try { finish(w) } catch (_) {} })
+    changes = windows = null
+  }
+
+  function farble (w) {
     // ---------------- canvas ----------------
     if (on('canvas')) {
-      for (const ctor of ['CanvasRenderingContext2D', 'OffscreenCanvasRenderingContext2D']) {
-        const P = w[ctor] && w[ctor].prototype
-        if (!P) continue
-        wrap(P, 'getImageData', (t, self, args) => {
-          const img = Reflect.apply(t, self, args)
-          if (!busy.has(self)) perturbPixels(img.data)
-          return img
-        })
-      }
-      const farbledCopy = (canvas, doc) => {
-        const width = canvas.width; const height = canvas.height
-        if (!width || !height) return null
-        const copy = doc ? doc.createElement('canvas') : new w.OffscreenCanvas(width, height)
-        copy.width = width; copy.height = height
-        const ctx = copy.getContext('2d')
-        busy.add(ctx)
-        ctx.drawImage(canvas, 0, 0)
-        const img = ctx.getImageData(0, 0, width, height) // busy: not farbled twice
-        perturbPixels(img.data)
-        ctx.putImageData(img, 0, 0)
-        return copy
-      }
-      const HCE = w.HTMLCanvasElement && w.HTMLCanvasElement.prototype
-      if (HCE) {
-        for (const name of ['toDataURL', 'toBlob']) {
-          wrap(HCE, name, (t, self, args) => {
-            let copy = null
-            try { copy = farbledCopy(self, w.document) } catch (_) {}
-            return Reflect.apply(t, copy || self, args)
-          })
+      const dataOf = w.ImageData && getterOf(w.ImageData.prototype, 'data')
+      const pixels = (img) => { const d = descriptorOf(img, 'data'); return d && !d.get ? d.value : read(dataOf, img) }
+      const farbledRead = (P) => wrap(P, 'getImageData', (t, self, args) => {
+        const img = apply(t, self, args)
+        perturbPixels(pixels(img))
+        return img
+      })
+      // The canvas to export instead of this one. null: let the browser refuse or
+      // answer itself (nothing to show, or pixels of another site).
+      const exporter = (P, contexts, create) => {
+        const widthOf = getterOf(P, 'width')
+        const heightOf = getterOf(P, 'height')
+        const { getContext } = P
+        const { drawImage, getImageData, putImageData } = contexts
+        return (canvas) => {
+          const width = read(widthOf, canvas); const height = read(heightOf, canvas)
+          if (!width || !height) return null
+          const copy = create(width, height)
+          const ctx = apply(getContext, copy, ['2d'])
+          try {
+            apply(drawImage, ctx, [canvas, 0, 0])
+            const img = apply(getImageData, ctx, [0, 0, width, height])
+            perturbPixels(pixels(img))
+            apply(putImageData, ctx, [img, 0, 0])
+            return copy
+          } catch (_) {
+            try { apply(getImageData, ctx, [0, 0, 1, 1]) } catch (_) { return null }
+            return create(width, height) // never the real one
+          }
         }
       }
-      const OC = w.OffscreenCanvas && w.OffscreenCanvas.prototype
-      if (OC) {
-        wrap(OC, 'convertToBlob', (t, self, args) => {
-          let copy = null
-          try { copy = farbledCopy(self, null) } catch (_) {}
-          return Reflect.apply(t, copy || self, args)
-        })
+      const exports = (P, name, copyFor) => wrap(P, name, (t, self, args) => apply(t, copyFor(self) || self, args))
+      const HCE = w.HTMLCanvasElement && w.HTMLCanvasElement.prototype
+      const C2 = w.CanvasRenderingContext2D && w.CanvasRenderingContext2D.prototype
+      if (HCE && C2) {
+        const setWidth = descriptorOf(HCE, 'width').set
+        const setHeight = descriptorOf(HCE, 'height').set
+        const doc = w.document
+        const copyFor = exporter(HCE, C2, (width, height) => { const c = make(doc, 'canvas'); apply(setWidth, c, [width]); apply(setHeight, c, [height]); return c })
+        exports(HCE, 'toDataURL', copyFor)
+        exports(HCE, 'toBlob', copyFor)
+        farbledRead(C2)
+      }
+      const { OffscreenCanvas } = w
+      const O2 = w.OffscreenCanvasRenderingContext2D && w.OffscreenCanvasRenderingContext2D.prototype
+      if (OffscreenCanvas && O2) {
+        exports(OffscreenCanvas.prototype, 'convertToBlob', exporter(OffscreenCanvas.prototype, O2, (width, height) => new OffscreenCanvas(width, height)))
+        farbledRead(O2)
       }
     }
 
     // ---------------- WebGL ----------------
     // readPixels is left alone, as in Brave: sites use it to find what was clicked
-    for (const [ctor, name] of [['WebGLRenderingContext', 'webgl'], ['WebGL2RenderingContext', 'webgl2']]) {
-      const P = w[ctor] && w[ctor].prototype
-      if (!P || !on(name)) continue
+    each([['WebGLRenderingContext', 'webgl'], ['WebGL2RenderingContext', 'webgl2']], (pair) => {
+      const name = pair[1]
+      const P = w[pair[0]] && w[pair[0]].prototype
+      if (!P || !on(name)) return
       wrap(P, 'getParameter', (t, self, args) => {
-        const real = Reflect.apply(t, self, args)
-        const p = args[0]
+        if (!args.length) return apply(t, self, args)
+        const p = args[0] >>> 0 // what the browser makes of it, once
+        const real = apply(t, self, [p])
         // null until the page has asked for WEBGL_debug_renderer_info
         if (p === 0x9245 || p === 0x9246) return typeof real === 'string' ? 'Brave' : real
         // Firefox names the graphics card here too; Chromium always says "WebKit WebGL"
-        if (p === 0x1F01) return typeof real === 'string' && !/^(WebKit WebGL|Mozilla)$/.test(real) ? 'Mozilla' : real
-        const at = name === 'webgl2' ? WEBGL2_LIMITS.indexOf(p) : -1
-        return at >= 0 && real > 0 ? real - Number(prng(100 + at)() % 2n) : real
+        if (p === 0x1F01) return typeof real === 'string' && real !== 'WebKit WebGL' ? 'Mozilla' : real
+        if (name === 'webgl2') for (let i = 0; i < WEBGL2_LIMITS.length; i++) if (WEBGL2_LIMITS[i] === p && real > 0) return real - Number(prng(100 + i)() % 2n)
+        return real
       })
-      const [part, kind] = [Math.floor(Number(tokenLow % 21n) / 3), Number(tokenLow % 21n) % 3]
-      const words = [['texture', 'expanded', 'polygon', 'circle', 'triangle', 'blend', 'draw'][part], ['sampler', 'compressor', 'blender'][kind]]
-      const fake = 'EXT_' + words.join('_')
-      const label = 'Ext' + words.map((x) => x[0].toUpperCase() + x.slice(1)).join('')
+      const title = (x) => apply(toUpperCase, x[0], []) + apply(substring, x, [1])
+      const extension = fromToken(() => {
+        const n = Number(tokenLow % 21n)
+        const words = [['texture', 'expanded', 'polygon', 'circle', 'triangle', 'blend', 'draw'][floor(n / 3)], ['sampler', 'compressor', 'blender'][n % 3]]
+        const fake = 'EXT_' + words[0] + '_' + words[1]
+        return { __proto__: null, fake, label: 'Ext' + title(words[0]) + title(words[1]), lower: apply(toLowerCase, fake, []) }
+      })
       wrap(P, 'getSupportedExtensions', (t, self, args) => {
-        const list = Reflect.apply(t, self, args)
-        if (list) list.push(fake)
+        const list = apply(t, self, args)
+        if (list) put(list, extension().fake)
         return list
       })
+      const plain = w.Object.prototype
       wrap(P, 'getExtension', (t, self, args) => {
-        if (String(args[0]).toLowerCase() !== fake.toLowerCase()) return Reflect.apply(t, self, args)
-        return w.Object.create(w.Object.create(w.Object.prototype, { [Symbol.toStringTag]: { value: label } }))
+        if (!args.length) return apply(t, self, args)
+        const asked = String(args[0])
+        if (apply(toLowerCase, asked, []) !== extension().lower) return apply(t, self, [asked])
+        const proto = create(plain)
+        defineProperty(proto, toStringTag, { __proto__: null, value: extension().label })
+        return create(proto)
       })
-    }
+    })
 
     // ---------------- Web Audio (BraveAudioFarblingHelper, balanced) ----------------
     if (on('audio')) {
-      const fudge = 0.999 + ((Number(tokenHigh) / 18446744073709551615) / 1000)
-      const dbFudge = 20 * Math.log10(fudge)
+      const quieter = fromToken(() => 0.999 + ((Number(tokenHigh) / 18446744073709551615) / 1000))
+      const quieterDb = () => 20 * log10(quieter())
       const AB = w.AudioBuffer && w.AudioBuffer.prototype
-      const farbled = new WeakMap()
+      const farbled = newWeakMap() // buffer -> its channels that already are
       if (AB) {
         wrap(AB, 'getChannelData', (t, self, args) => {
-          const data = Reflect.apply(t, self, args)
-          let set = farbled.get(self)
-          if (!set) farbled.set(self, (set = new Set()))
-          if (!set.has(args[0])) { set.add(args[0]); for (let i = 0; i < data.length; i++) data[i] *= fudge }
+          if (!args.length) return apply(t, self, args)
+          const channel = args[0] >>> 0
+          const data = apply(t, self, [channel])
+          let done = farbled.get(self)
+          if (!done) farbled.set(self, (done = { __proto__: null }))
+          if (!done[channel]) { done[channel] = true; const fudge = quieter(); for (let i = 0, n = size(data); i < n; i++) data[i] *= fudge }
           return data
         })
         wrap(AB, 'copyFromChannel', (t, self, args) => {
-          const r = Reflect.apply(t, self, args)
+          if (args.length < 2) return apply(t, self, args)
           const dst = args[0]
-          if (dst && !(farbled.get(self) || new Set()).has(args[1])) for (let i = 0; i < dst.length; i++) dst[i] *= fudge
+          const channel = args[1] >>> 0
+          const start = args[2] === undefined ? 0 : args[2] >>> 0
+          const r = apply(t, self, [dst, channel, start])
+          const done = farbled.get(self)
+          const fudge = quieter()
+          if (!done || !done[channel]) for (let i = 0, n = size(dst); i < n; i++) dst[i] *= fudge
           return r
         })
       }
       const AN = w.AnalyserNode && w.AnalyserNode.prototype
       if (AN) {
-        const origFloatFreq = AN.getFloatFrequencyData
-        const origFloatTime = AN.getFloatTimeDomainData
+        const { getFloatFrequencyData, getFloatTimeDomainData } = AN
+        const binsOf = getterOf(AN, 'frequencyBinCount')
+        const minOf = getterOf(AN, 'minDecibels')
+        const maxOf = getterOf(AN, 'maxDecibels')
+        const fftOf = getterOf(AN, 'fftSize')
         const clampByte = (x) => (x < 0 ? 0 : x > 255 ? 255 : x) | 0
         wrap(AN, 'getFloatFrequencyData', (t, self, args) => {
-          const r = Reflect.apply(t, self, args)
+          const r = apply(t, self, args)
           const a = args[0]
-          if (a) for (let i = 0; i < a.length; i++) a[i] += dbFudge
+          const dbFudge = quieterDb()
+          for (let i = 0, n = size(a); i < n; i++) a[i] += dbFudge
           return r
         })
         wrap(AN, 'getByteFrequencyData', (t, self, args) => {
+          const r = apply(t, self, args) // checks the arguments
           const dst = args[0]
-          if (!dst) return Reflect.apply(t, self, args)
-          const tmp = new Float32Array(self.frequencyBinCount)
-          origFloatFreq.call(self, tmp)
-          const range = 1 / (self.maxDecibels - self.minDecibels)
-          for (let i = 0; i < dst.length && i < tmp.length; i++) dst[i] = clampByte(255 * (tmp[i] + dbFudge - self.minDecibels) * range)
+          const count = read(binsOf, self)
+          const tmp = new Float32Array(count)
+          apply(getFloatFrequencyData, self, [tmp])
+          const min = read(minOf, self)
+          const range = 1 / (read(maxOf, self) - min)
+          const dbFudge = quieterDb()
+          for (let i = 0, n = size(dst); i < n && i < count; i++) dst[i] = clampByte(255 * (tmp[i] + dbFudge - min) * range)
+          return r
         })
         wrap(AN, 'getFloatTimeDomainData', (t, self, args) => {
-          const r = Reflect.apply(t, self, args)
+          const r = apply(t, self, args)
           const a = args[0]
-          if (a) for (let i = 0; i < a.length; i++) a[i] *= fudge
+          const fudge = quieter()
+          for (let i = 0, n = size(a); i < n; i++) a[i] *= fudge
           return r
         })
         wrap(AN, 'getByteTimeDomainData', (t, self, args) => {
+          const r = apply(t, self, args)
           const dst = args[0]
-          if (!dst) return Reflect.apply(t, self, args)
-          const tmp = new Float32Array(self.fftSize)
-          origFloatTime.call(self, tmp)
-          for (let i = 0; i < dst.length && i < tmp.length; i++) dst[i] = clampByte(128 * (tmp[i] * fudge + 1))
+          const count = read(fftOf, self)
+          const tmp = new Float32Array(count)
+          apply(getFloatTimeDomainData, self, [tmp])
+          const fudge = quieter()
+          for (let i = 0, n = size(dst); i < n && i < count; i++) dst[i] = clampByte(128 * (tmp[i] * fudge + 1))
+          return r
         })
       }
     }
@@ -424,80 +737,96 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
       if (on('device-memory')) {
         define(NP, 'deviceMemory', (real) => {
           const sizes = [2, 4, 8, 16, 32]
-          const top = sizes.includes(real) ? sizes.indexOf(real) : sizes.length - 1
+          let top = sizes.length - 1
+          each(sizes, (s, i) => { if (s === real) top = i })
           return top <= 1 ? 4 : sizes[farbleInteger(7, 1, 0, top - 1)]
         })
       }
       if (on('keyboard')) define(NP, 'keyboard', () => null)
-      try { delete NP.connection } catch (_) {} // Brave doesn't have it at all
+      if (on('') && pending) define(NP, 'connection', () => undefined) // finish() removes it
     }
     // Every battery is full and charging
     const BM = w.BatteryManager && w.BatteryManager.prototype
-    if (BM && NP) {
-      for (const [prop, value] of [['charging', true], ['chargingTime', 0], ['dischargingTime', Infinity], ['level', 1]]) define(BM, prop, () => value)
-      const quiet = new WeakSet()
-      wrap(NP, 'getBattery', (t, self, args) => Reflect.apply(t, self, args).then((b) => {
+    if (BM && NP && on('')) {
+      define(BM, 'charging', () => true)
+      define(BM, 'chargingTime', () => 0)
+      define(BM, 'dischargingTime', () => Infinity)
+      define(BM, 'level', () => 1)
+      const quiet = newWeakSet()
+      wrap(NP, 'getBattery', (t, self, args) => apply(then, apply(t, self, args), [(b) => {
         if (!quiet.has(b)) {
           quiet.add(b)
-          for (const e of ['chargingchange', 'chargingtimechange', 'dischargingtimechange', 'levelchange']) b.addEventListener(e, (ev) => ev.stopImmediatePropagation())
+          each(['chargingchange', 'chargingtimechange', 'dischargingtimechange', 'levelchange'], (e) => apply(listen, b, [e, (ev) => { apply(stopImmediatePropagation, ev, []) }]))
         }
         return b
-      }))
+      }]))
     }
 
     // ---------------- WebGPU and USB names ----------------
-    if (on('webgpu') && w.GPUAdapterInfo) for (const prop of ['vendor', 'architecture', 'device']) define(w.GPUAdapterInfo.prototype, prop, () => '')
+    if (on('webgpu') && w.GPUAdapterInfo) each(['vendor', 'architecture', 'device'], (prop) => define(w.GPUAdapterInfo.prototype, prop, () => ''))
     if (on('usb-device-serial-number') && w.USBDevice) define(w.USBDevice.prototype, 'serialNumber', (real) => (real ? randomString(real + 'WEBUSB_SERIAL_NUMBER', 16) : real))
 
     // ---------------- voices: the real ones and one that doesn't exist ----------------
     const SS = w.SpeechSynthesis && w.SpeechSynthesis.prototype
-    if (SS && on('speech-synthesis')) {
+    if (SS && w.SpeechSynthesisVoice && on('speech-synthesis')) {
       const names = ['Hubert', 'Vernon', 'Rudolph', 'Clayton', 'Irving', 'Wilson', 'Alva', 'Harley', 'Beauregard', 'Cleveland', 'Cecil', 'Reuben', 'Sylvester', 'Jasper']
-      const behind = new WeakMap() // the made-up voice -> the voice that speaks
-      const copies = new WeakMap()
+      const defaultOf = getterOf(w.SpeechSynthesisVoice.prototype, 'default')
+      const behind = newWeakMap() // the made-up voice -> the voice that speaks
+      const made = fromToken(newWeakMap)
       wrap(SS, 'getVoices', (t, self, args) => {
-        const list = Reflect.apply(t, self, args)
-        const real = list.find((v) => v.default)
+        const list = apply(t, self, args)
+        let real = null
+        each(list, (v) => { if (!real && read(defaultOf, v)) real = v })
         if (!real) return list
-        if (!copies.has(real)) {
-          const copy = standIn(real, { name: names[farbleInteger(8, 0, 0, names.length - 1)], default: false })
+        const copies = made()
+        if (!copies.get(real)) {
+          const copy = standIn(real, { __proto__: null, name: names[farbleInteger(8, 0, 0, names.length - 1)], default: false })
           copies.set(real, copy); behind.set(copy, real)
         }
-        list.push(copies.get(real))
+        put(list, copies.get(real))
         return list
       })
-      try {
-        const UP = w.SpeechSynthesisUtterance.prototype
-        const voice = Object.getOwnPropertyDescriptor(UP, 'voice')
-        Object.defineProperty(UP, 'voice', { ...voice, set: new Proxy(voice.set, { apply: (t, self, args) => Reflect.apply(t, self, [behind.get(args[0]) || args[0]]) }) })
-      } catch (_) {}
+      const spoken = (v) => (v !== null && typeof v === 'object' && behind.get(v)) || v
+      if (w.SpeechSynthesisUtterance) wrapSetter(w.SpeechSynthesisUtterance.prototype, 'voice', (t, self, args) => apply(t, self, [spoken(args[0])]))
     }
 
     // ---------------- plugins: a renamed one and two that don't exist ----------------
-    if (NP && on('plugins')) {
-      let ours = null
+    if (NP && w.Plugin && on('plugins')) {
+      const PP = w.Plugin.prototype
+      const about = { name: getterOf(PP, 'name'), filename: getterOf(PP, 'filename'), description: getterOf(PP, 'description') }
+      const made = fromToken(() => ({ __proto__: null, list: null }))
       define(NP, 'plugins', (real) => {
         if (!real || !real.length) return real // no PDF viewer
-        return (ours ||= farblePlugins(real))
+        return (made().list ||= farblePlugins(real, about))
       })
     }
 
     // ---------------- language (kBraveReduceLanguage) ----------------
-    if (farbling.reduceLanguage && NP) define(NP, 'languages', function () { return Object.freeze([this.language]) })
+    if (NP && on('language')) {
+      const languageOf = getterOf(NP, 'language')
+      define(NP, 'languages', (_, self) => freeze([read(languageOf, self)]))
+    }
 
     // ---------------- media devices: all but the first shuffled ----------------
     if (on('media-devices')) {
       const MD = w.MediaDevices && w.MediaDevices.prototype
-      if (MD) wrap(MD, 'enumerateDevices', (t, self, args) => Reflect.apply(t, self, args).then((list) => (list.length > 2 ? [list[0], ...shuffled(list.slice(1), prng(2))] : list)))
+      if (MD) {
+        wrap(MD, 'enumerateDevices', (t, self, args) => apply(then, apply(t, self, args), [(list) => {
+          if (list.length <= 2) return list
+          const out = [list[0]]
+          each(shuffled(copyOf(list, 1), prng(2)), (x) => put(out, x))
+          return out
+        }]))
+      }
     }
 
     // ---------------- screen (BlockScreenFingerprinting) ----------------
     if (on('screen')) {
-      const WP = Object.getPrototypeOf(w)
-      const owner = (prop) => (Object.getOwnPropertyDescriptor(w, prop) ? w : WP)
+      const WP = getPrototypeOf(w)
       // Read now: the getters are about to be replaced
-      const realGet = Object.fromEntries(['outerWidth', 'outerHeight', 'screenX', 'screenY'].map((p) => [p, Object.getOwnPropertyDescriptor(owner(p), p)?.get]))
-      const realOf = (prop) => { try { return Reflect.apply(realGet[prop], w, []) } catch (_) { return 0 } }
+      const realGet = { __proto__: null }
+      each(['outerWidth', 'outerHeight', 'screenX', 'screenY'], (p) => { realGet[p] = (descriptorOf(descriptorOf(w, p) ? w : WP, p) || { get: undefined }).get })
+      const realOf = (prop) => { try { return read(realGet[prop], w) } catch (_) { return 0 } }
       // The size of the tab, which another site's frame can't read
       const outer = (inner, prop, key) => {
         let size
@@ -506,45 +835,58 @@ export function pageProtections ({ farbling, gpc, forceEnglish }) {
       }
       const outerWidth = () => outer('innerWidth', 'outerWidth', 5)
       const outerHeight = () => outer('innerHeight', 'outerHeight', 6)
-      for (const o of [WP, w]) {
+      each([WP, w], (o) => {
         define(o, 'outerWidth', outerWidth)
         define(o, 'outerHeight', outerHeight)
-        for (const [prop, key] of [['screenX', 3], ['screenY', 4], ['screenLeft', 3], ['screenTop', 4]]) define(o, prop, () => farbleInteger(key, 0, 0, 8))
-      }
+        each([['screenX', 3], ['screenY', 4], ['screenLeft', 3], ['screenTop', 4]], (x) => define(o, x[0], () => farbleInteger(x[1], 0, 0, 8)))
+      })
       // The smallest common screen the window fits on
-      const size = () => SCREENS.find(([a, b]) => a >= outerWidth() && b >= outerHeight()) || SCREENS[SCREENS.length - 1]
+      const screenSize = () => {
+        for (let i = 0; i < SCREENS.length; i++) if (SCREENS[i][0] >= outerWidth() && SCREENS[i][1] >= outerHeight()) return SCREENS[i]
+        return SCREENS[SCREENS.length - 1]
+      }
       const SP = w.Screen && w.Screen.prototype
       if (SP) {
-        for (const prop of ['width', 'availWidth']) define(SP, prop, () => size()[0])
-        for (const prop of ['height', 'availHeight']) define(SP, prop, () => size()[1])
-        for (const prop of ['availLeft', 'availTop']) define(SP, prop, () => 0)
+        each(['width', 'availWidth'], (prop) => define(SP, prop, () => screenSize()[0]))
+        each(['height', 'availHeight'], (prop) => define(SP, prop, () => screenSize()[1]))
+        each(['availLeft', 'availTop'], (prop) => define(SP, prop, () => 0))
         define(SP, 'isExtended', () => false)
       }
-      // Where the pointer is on the screen has to agree with where the window claims to be
-      const ME = w.MouseEvent && w.MouseEvent.prototype
-      if (ME) {
-        define(ME, 'screenX', function (x) { return this.view ? this.clientX + farbleInteger(9, 0, 0, 8) : x })
-        define(ME, 'screenY', function (y) { return this.view ? this.clientY + farbleInteger(10, 0, 0, 8) : y })
+      // Where the pointer is on the screen has to agree with where the window claims to
+      // be. An event the page made up, without a window, holds the page's own numbers.
+      // isTrusted can't be replaced on an event, but the old init methods clear it and
+      // the window, and leave the numbers.
+      const viewed = w.UIEvent && getterOf(w.UIEvent.prototype, 'view')
+      const once = newWeakSet() // real events that were made to look otherwise
+      each([['Event', 'initEvent'], ['UIEvent', 'initUIEvent'], ['MouseEvent', 'initMouseEvent']], (x) => {
+        if (w[x[0]]) wrap(w[x[0]].prototype, x[1], (t, self, args) => { try { if (self.isTrusted || read(viewed, self)) once.add(self) } catch (_) {} return apply(t, self, args) })
+      })
+      const own = (e) => !e.isTrusted && !read(viewed, e) && !once.has(e)
+      const pointer = (P, events) => {
+        if (!P) return
+        const xOf = getterOf(P, 'clientX')
+        const yOf = getterOf(P, 'clientY')
+        define(P, 'screenX', (x, self) => events && own(self) ? x : read(xOf, self) + farbleInteger(9, 0, 0, 8))
+        define(P, 'screenY', (y, self) => events && own(self) ? y : read(yOf, self) + farbleInteger(10, 0, 0, 8))
       }
-      const TP = w.Touch && w.Touch.prototype
-      if (TP) {
-        define(TP, 'screenX', function () { return this.clientX + farbleInteger(9, 0, 0, 8) })
-        define(TP, 'screenY', function () { return this.clientY + farbleInteger(10, 0, 0, 8) })
-      }
+      pointer(w.MouseEvent && w.MouseEvent.prototype, true)
+      pointer(w.Touch && w.Touch.prototype, false)
       // Pages work out a popup's new place from the numbers above
-      wrap(w, 'resizeTo', (t, self, args) => Reflect.apply(t, self, args.length < 2 ? args : [+args[0] + realOf('outerWidth') - outerWidth(), +args[1] + realOf('outerHeight') - outerHeight()]))
-      wrap(w, 'moveTo', (t, self, args) => Reflect.apply(t, self, args.length < 2 ? args : [+args[0] + realOf('screenX') - farbleInteger(3, 0, 0, 8), +args[1] + realOf('screenY') - farbleInteger(4, 0, 0, 8)]))
-    }
-
-    // Same-origin frames created by script can be reached before any content
-    // script runs in them: farble them on first access, as Brave does natively.
-    for (const ctor of ['HTMLIFrameElement', 'HTMLFrameElement', 'HTMLObjectElement']) {
-      const P = w[ctor] && w[ctor].prototype
-      if (!P) continue
-      define(P, 'contentWindow', (cw) => { try { install(cw) } catch (_) {} return cw })
-      define(P, 'contentDocument', (cd) => { try { cd && install(cd.defaultView) } catch (_) {} return cd })
+      wrap(w, 'resizeTo', (t, self, args) => apply(t, self, args.length < 2 ? args : [+args[0] + realOf('outerWidth') - outerWidth(), +args[1] + realOf('outerHeight') - outerHeight()]))
+      wrap(w, 'moveTo', (t, self, args) => apply(t, self, args.length < 2 ? args : [+args[0] + realOf('screenX') - farbleInteger(3, 0, 0, 8), +args[1] + realOf('screenY') - farbleInteger(4, 0, 0, 8)]))
     }
   }
 
-  install(win)
+  if (config) { install(win); return }
+  const detailOf = getterOf(win.CustomEvent.prototype, 'detail')
+  const offered = (event) => {
+    apply(stopImmediatePropagation, event, [])
+    if (HOOK) return
+    apply(preventDefault, event, []) // tells content.js that we're here
+    HOOK = '' + read(detailOf, event)
+    install(win)
+    apply(listen, win.document, [HOOK + 'settings', (e) => settle(parse(read(detailOf, e))), true])
+  }
+  apply(listen, win, ['shields-offer', offered, true])
+  apply(dispatch, win, [new win.Event('shields-hello')]) // content.js may have come first
 }

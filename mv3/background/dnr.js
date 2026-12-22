@@ -9,8 +9,9 @@
 //      1000   Trackers & ads blocking = "Allow all" for a site
 //      2000   optional per-site blocking of third-party scripts / frames / fonts
 //      5000   privacy features: GPC, referrer, language, query filter, HTTPS
-//      5100   never upgrade local addresses
+//      5100   never upgrade local addresses, or a port that may use HTTP
 //     10000   Shields down
+//     10001   the extension itself never uses HTTP
 //
 // Dynamic rule ids: 1..999999 come from filter lists (blocking ones below
 // 500000), 1000000+ from settings (blocking ones from 2000000).
@@ -25,6 +26,7 @@ const SETTINGS_ID = 1000000
 const SETTINGS_BLOCK_ID = 1000000 // added to the id of rules that block
 const ALLOW_ID = 500000
 const RESERVED_FOR_SETTINGS = 1000
+const MAX_EXACT = 300 // hosts with an expression of their own; Chrome has a limit for those
 
 // Router pages, NAS boxes, dev servers: plain HTTP is normal there
 export const LOCAL_HTTP = '^http://(\\d+\\.\\d+\\.\\d+\\.\\d+|\\[[0-9a-f:.]+\\]|[^/.:]+|[^/:]+\\.(local|localhost|lan|internal|home\\.arpa|onion|test))(:\\d+)?/'
@@ -71,7 +73,11 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
   }
 
   // --- our own list downloads: names like "cookie-notice" match filters ---
-  if (ownId) add(10000, { type: 'allow' }, { initiatorDomains: [ownId] })
+  if (ownId) {
+    add(10000, { type: 'allow' }, { initiatorDomains: [ownId] })
+    // not even on the way to somewhere else: anyone on the network could answer
+    add(10001, { type: 'block' }, { initiatorDomains: [ownId], urlFilter: '|http://' })
+  }
 
   // --- Shields down / Allow all ---
   if (!d.shields) add(10000, { type: 'allowAllRequests' }, { resourceTypes: ['main_frame'], ...some('excludedRequestDomains', pick(up)) })
@@ -145,14 +151,30 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
   }
 
   // --- HTTPS upgrades ---
-  const plain = [...httpsExceptions, ...httpAllowed].filter(isValidDnrDomain)
+  // An exception is for one host, but a domain in a rule includes its subdomains:
+  // upgrade those again. httpAllowed can name a port: any other is upgraded too.
+  const off = pick((e) => up(e) && e.https === 'off')
+  const allowed = httpAllowed.filter(isValidDnrDomain)
+  const plain = [...allowed, ...httpsExceptions].filter(isValidDnrDomain)
+  const all = [...new Set([...plain, ...(d.https !== 'off' ? off : [])])]
+  const re = (h) => h.replace(/\./g, '\\.')
+  const page = { resourceTypes: ['main_frame'] }
   const upgrade = { urlFilter: '|http://', resourceTypes: ['main_frame'] }
-  if (d.https !== 'off') add(5000, { type: 'upgradeScheme' }, { ...upgrade, ...some('excludedRequestDomains', [...plain, ...pick((e) => e.https === 'off')]) })
+  if (d.https !== 'off') add(5000, { type: 'upgradeScheme' }, { ...upgrade, ...some('excludedRequestDomains', all) })
   else {
     const on = pick((e) => up(e) && e.https !== 'off').filter((h) => !plain.includes(h))
     if (on.length) add(5000, { type: 'upgradeScheme' }, { ...upgrade, requestDomains: on })
   }
-  add(5100, { type: 'allow' }, { regexFilter: LOCAL_HTTP, resourceTypes: ['main_frame'] })
+  for (const h of (d.https !== 'off' ? all : []).slice(0, MAX_EXACT)) {
+    const inner = all.filter((x) => x.endsWith('.' + h))
+    const ports = allowed.includes(h) && !off.includes(h) && !httpsExceptions.includes(h) ? `|${re(h)}:\\d+/` : ''
+    add(5000, { type: 'upgradeScheme' }, { ...page, regexFilter: `^http://([^/]+\\.${re(h)}[:/]${ports})`, requestDomains: [h], ...some('excludedRequestDomains', inner) })
+  }
+  for (const h of httpAllowed) {
+    const [host, port] = h.split(':')
+    if (port && /^\d+$/.test(port) && isValidDnrDomain(host)) add(5100, { type: 'allow' }, { ...page, regexFilter: `^http://${re(host)}:${port}/` })
+  }
+  add(5100, { type: 'allow' }, { ...page, regexFilter: LOCAL_HTTP })
   return rules
 }
 

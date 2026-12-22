@@ -54,8 +54,10 @@ const RES_REPO = 'https://raw.githubusercontent.com/brave/adblock-resources/mast
 // uBlock Origin's trusted-* scriptlets can write cookies or rewrite responses. The
 // resource file doesn't mark them, so any list could use them: require the
 // permission Brave's catalog gives to its own lists (permission_mask 1).
+// The same for templates: the engine puts a list's words into their code as they are.
+const isTemplate = (r) => { try { return /\{\{\d+\}\}/.test(atob(r.content)) } catch { return true } }
 export function markTrusted (json) {
-  return JSON.stringify(JSON.parse(json).map((r) => [r.name, ...(r.aliases || [])].some((n) => /^trusted[-_]/.test(n)) ? { ...r, permission: (r.permission || 0) | 1 } : r))
+  return JSON.stringify(JSON.parse(json).map((r) => [r.name, ...(r.aliases || [])].some((n) => /^trusted[-_]/.test(n)) || isTemplate(r) ? { ...r, permission: (r.permission || 0) | 1 } : r))
 }
 
 export function mergeResources (base, overlay) {

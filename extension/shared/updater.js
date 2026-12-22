@@ -13,6 +13,7 @@ const REPO = 'ksa402/brave-shields-full-engine'
 export const LATEST = `https://api.github.com/repos/${REPO}/releases/latest`
 export const RELEASES = `https://github.com/${REPO}/releases/latest`
 
+const FILES = `https://github.com/${REPO}/releases/download/`
 const fileName = (pkg) => `shields-${pkg}.${pkg.endsWith('firefox') ? 'xpi' : 'zip'}`
 
 export function newer (a, b) {
@@ -31,8 +32,7 @@ export function pickRelease (release, pkg = PACKAGE) {
   const version = String(release.tag_name || '').replace(/^v/, '')
   const asset = (release.assets || []).find((a) => a.name === fileName(pkg))
   const sha256 = /^sha256:([0-9a-f]{64})$/.exec(asset?.digest || '')?.[1]
-  const prefix = `https://github.com/${REPO}/releases/download/`
-  if (!asset || !sha256 || !asset.browser_download_url.startsWith(prefix)) return null
+  if (!asset || !sha256 || !asset.browser_download_url.startsWith(FILES)) return null
   return { version, name: asset.name, url: asset.browser_download_url, sha256, page: `https://github.com/${REPO}/releases/tag/v${version}` }
 }
 
@@ -84,6 +84,7 @@ export async function unzip (buffer) {
 
 export async function download (release) {
   if (!release.sha256) throw new Error('no checksum to verify the download with')
+  if (!release.url.startsWith(FILES)) throw new Error('the download isn’t from GitHub')
   const r = await fetch(release.url, { credentials: 'omit' })
   if (!r.ok) throw new Error(`download failed (HTTP ${r.status})`)
   const buffer = await r.arrayBuffer()
@@ -167,6 +168,10 @@ function store (mode, fn) {
     }
   })
 }
+// What the last check found. Not in chrome.storage, which content scripts can write:
+// whoever chooses the address and the checksum chooses what gets installed.
+export const savedCheck = () => store('readonly', (s) => s.get('check')).then((c) => c || {}, () => ({}))
+export const saveCheck = (check) => store('readwrite', (s) => s.put(check, 'check'))
 export const savedFolder = () => store('readonly', (s) => s.get('folder')).catch(() => undefined)
 export const saveFolder = (dir) => store('readwrite', (s) => s.put(dir, 'folder'))
 export const forgetFolder = () => store('readwrite', (s) => s.delete('folder'))

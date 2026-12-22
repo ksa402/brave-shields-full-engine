@@ -14,13 +14,67 @@
 (() => {
   if (self.__shieldsContentLoaded) return
   self.__shieldsContentLoaded = true
-  if (!/^https?:|^about:/.test(location.href)) return
+  if (!/^(https?|about|blob|data):/.test(location.href)) return
 
   // After an update or reload, tabs that were already open keep this script but
   // lose the extension behind it: stay quiet there until the page is reloaded.
   const send = (msg, reply) => {
     if (!chrome.runtime?.id) return
     try { chrome.runtime.sendMessage(msg, reply) } catch {}
+  }
+
+  let cspNonce = null
+  const XHTML = 'http://www.w3.org/1999/xhtml' // in an SVG document too
+
+  // ------------------------------------------------ before the settings arrive
+  // A new document in a frame or window of the same site: the page that holds it can
+  // reach into it at once, and its own protection knows how to put itself in here too.
+  // Tell our script there, which passes it on under a secret name. True: it's done.
+  const NEWS = 'shields-new-document'
+  const relatives = []
+  const tell = (view) => {
+    let done = false
+    for (const w of [window.parent, window.opener]) {
+      if (!w || w === window) continue
+      try {
+        if (!w.document.dispatchEvent(new UIEvent(NEWS, { view, cancelable: true }))) done = true
+        if (!relatives.includes(w)) relatives.push(w)
+      } catch {} // another site
+    }
+    return done
+  }
+  // First on the window: no listener of the page gets to see it
+  let hook = null
+  // Nothing is changed here: Cloudflare's checks, or a site with the protections off. The
+  // blank frames inside must not start with made-up values either: a check compares them
+  // with its own, and would start over.
+  let off = location.hostname === 'challenges.cloudflare.com'
+  const inside = (w) => { for (; w && w !== w.parent; w = w.parent) if (w.parent === window) return true; return false }
+  window.addEventListener(NEWS, (e) => {
+    e.stopImmediatePropagation()
+    if ((off && inside(e.view)) || (hook && !document.dispatchEvent(new UIEvent(hook, { view: e.view, cancelable: true }))) || tell(e.view)) e.preventDefault()
+  }, true)
+
+  // Otherwise protection starts here, with made-up values (see shared/farbling.js):
+  // nothing of the page has run yet, so nobody sees the secret it's given.
+  let early = false
+  if (!tell(window) && !off) {
+    const secret = 's' + [...crypto.getRandomValues(new Uint32Array(4))].map((n) => n.toString(36)).join('')
+    const offer = () => {
+      if (early || window.dispatchEvent(new CustomEvent('shields-offer', { detail: secret, cancelable: true }))) return
+      early = true
+      hook = secret
+    }
+    window.addEventListener('shields-hello', (e) => { e.stopImmediatePropagation(); offer() }, { capture: true, once: true })
+    // MV2: the page's CSP lets exactly this text in (the background adds its hash)
+    if (self.__shieldsPageProtections && document.documentElement) runInPage(self.__shieldsPageProtections)
+    offer()
+  }
+  // The token stays out when another page of the site might be listening in here
+  const settle = (cfg) => {
+    const farbling = cfg.shields && cfg.farbling ? { ...cfg.farbling, token: relatives.length ? null : cfg.farbling.token } : null
+    const on = !!cfg.shields
+    document.dispatchEvent(new CustomEvent(hook + 'settings', { detail: JSON.stringify({ farbling, gpc: on && !!cfg.gpc, forceEnglish: on && !!cfg.forceEnglish, word: cfg.word || null }) }))
   }
 
   let applied = false
@@ -75,7 +129,6 @@
   }
 
   // ------------------------------------------------------------ main world
-  let cspNonce = null
   function runInPage (code) {
     if (!document.documentElement) {
       // pushed at commit time, before the parser created <html>
@@ -83,13 +136,17 @@
       return
     }
     try {
-      const script = document.createElement('script')
+      // In a closed shadow root: the page can watch its document for new elements, and
+      // would read the token in the script
+      const host = document.createElementNS(XHTML, 'div')
+      const script = document.createElementNS(XHTML, 'script')
       // MV2: the background adds this one-time nonce to the page's CSP
       if (cspNonce) script.setAttribute('nonce', cspNonce)
-      script.appendChild(document.createTextNode(code))
-      ;(document.head || document.documentElement).appendChild(script)
-      script.remove()
-      script.textContent = ''
+      script.text = code
+      host.attachShadow({ mode: 'closed' }).appendChild(script)
+      ;(document.head || document.documentElement).appendChild(host)
+      host.remove()
+      script.text = ''
     } catch (_) { /* Unused catch, as in Brave */ }
   }
 
@@ -112,11 +169,17 @@
   }
 
   function apply (cfg) {
+    off = !(cfg.shields && (cfg.farbling || cfg.gpc || cfg.forceEnglish))
+    if (early) settle(cfg)
     if (!cfg.shields) return
-    cspNonce = cfg.cspNonce || null
+    // A document without an address of its own has its creator's CSP
+    const inherited = /^https?:/.test(location.href) ? null : relatives.map((w) => w.__shieldsNonce).find(Boolean)
+    cspNonce = inherited || cfg.cspNonce || null
+    self.__shieldsNonce = cspNonce // for frames without an address, see above
+    if (!early) hook = cfg.hook
     const parts = []
-    if (!cfg.skipMainWorldProtections && (cfg.farbling || cfg.gpc || cfg.forceEnglish) && self.__shieldsPageProtections) {
-      parts.push(`(${self.__shieldsPageProtections.toString()})(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish })});`)
+    if (!early && !cfg.skipMainWorldProtections && (cfg.farbling || cfg.gpc || cfg.forceEnglish) && self.__shieldsPageProtections) {
+      runInPage(`${self.__shieldsPageProtections.replace(/\(null\)$/, '')}(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish, word: cfg.word, hook: cfg.hook })})`)
     }
     if (cfg.twitchAdblock && !cfg.skipTwitchVaft && self.__shieldsTwitchVaft) {
       parts.push(`(function(__shieldsTwitchText){\n${self.__shieldsTwitchVaft}\n})(${JSON.stringify(cfg.twitchOverlay || null)});`)
@@ -266,7 +329,7 @@
   if (self.__shieldsPending) {
     self.__shieldsDeliver(self.__shieldsPending)
   } else {
-    send({ type: 'frameConfig', url: location.href }, (cfg) => {
+    send({ type: 'frameConfig' }, (cfg) => {
       if (chrome.runtime.lastError) return
       self.__shieldsDeliver(cfg)
     })

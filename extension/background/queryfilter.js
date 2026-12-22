@@ -3,6 +3,8 @@
 // (fbclid, gclid, ...) from cross-site top-level navigations, using Brave's
 // query-filter.json unchanged.
 
+import { globMatcher } from './glob.js'
+
 const CONDITIONAL_TRACKERS = {
   ck_subscriber_id: /\/unsubscribe/,
   h_sid: /\/email\//,
@@ -13,8 +15,8 @@ const EXEMPTED_HOSTS = new Set(['urldefense.com'])
 
 // url_pattern_index::UrlPattern glob over the whole URL spec
 function glob (p) {
-  const re = p.trim().split('*').map((s) => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&')).join('.*')
-  return new RegExp('^' + re + '$', 'i')
+  const matches = globMatcher(p.trim().toLowerCase(), { start: true, end: true })
+  return { test: (spec) => matches(spec.toLowerCase()) }
 }
 
 export class QueryFilter {
