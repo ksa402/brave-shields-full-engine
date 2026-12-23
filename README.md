@@ -36,7 +36,9 @@ Click a button to download the latest version.
 
 **Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
 
-Install one edition, not both. Not sure which? **Brave** behaves like Shields does in the Brave browser. **Plus** adds popunder blocking, Twitch ad blocking and [optional tools](#what-it-can-do).
+The packages are tested automatically in Chrome, Edge, Helium and Firefox. The other browsers are built on the same Chromium but aren't tested one by one. The first package needs Chromium 128 or newer, the second 110.
+
+Install one edition, not both. Not sure which? **Brave** stays as close to Shields in the Brave browser as an extension can ([what differs](#limitations)). **Plus** adds popunder blocking, Twitch ad blocking, rules per domain, a request log and [optional tools](#what-it-can-do).
 
 ## Install
 
@@ -97,6 +99,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Randomize or hide your fingerprint: canvas, WebGL, audio, processor, memory, screen, language, plugins, battery and more | ✅ | ✅ |
 | Block cross-site cookies | ✅ | ✅ |
 | Upgrade connections to HTTPS | ✅ | ✅ |
+| Find trackers that hide behind another name (CNAME), in Firefox and Helium only | ✅ | ✅ |
 | Strip tracking parameters from links (`fbclid`, `gclid`, …) and skip tracking redirects | ✅ | ✅ |
 | Global Privacy Control, shorter referrers, no link-click pings, no Chrome ad APIs | ✅ | ✅ |
 | Tell every site your language is English (US) | — | ⚪ |
@@ -127,11 +130,11 @@ The interface speaks 30 languages and follows your browser. You can pick another
 
 ### Notes on a few of these
 
-- **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. Tabs you open from the browser's right-click menu, and sign-in and payment windows, are never touched. If it ever closes one you wanted, open it from the blocked list in the panel. It also applies the 4,000+ `$popup` rules in Brave's lists, which `adblock-rust` ignores.
+- **Popunders.** Many sites hook every click and open an ad tab from a throwaway domain that no list knows. Plus compares where you meant to go with what opened, and closes the tab. Tabs you open from the browser's right-click menu are left alone, and so are windows it recognizes as sign-in or payment. If it closes one you wanted, open it from the blocked list in the panel. It also applies the `$popup` rules in Brave's lists (about 2,900 in the default ones), which `adblock-rust` ignores.
 - **Google Search.** The options go by the page's structure, not its words, so they work in any language. They hide the AI answer on your side. Google may still generate it.
 - **English for every site.** By default, sites already get only your first language. This option hides that one too: in requests, page scripts, dates and number formats. It isn't a complete disguise. Your time zone and IP address still show where you are, and some web workers still see your real language (see [Limitations](#limitations)). Sites that go by the browser's language switch to English.
 - **Reports** are sent only when you press Send, by email through [Web3Forms](https://web3forms.com/). They hold the address without its query string (you can edit it), your details, the site's Shields settings, and your extension and browser versions. You can report on GitHub instead.
-- **Cloudflare checks.** Pages and frames that verify you're human see your real browser, because randomized values can make them repeat forever. Cloudflare can read your fingerprint there. The site itself still can't.
+- **Cloudflare checks.** Pages and frames that verify you're human see your real browser, because randomized values can make them repeat forever. Cloudflare can read your fingerprint there, and the site itself still gets the changed values. In Chrome's MV3 package a full-page check can see changed values for a moment at its start: that happened in 4 of 15 simulated checks.
 - **X / Twitter.** Promoted posts are taken out of the timeline itself, so they don't show up in the blocked counter.
 - **Twitch** uses the [TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions) script.
 
@@ -143,7 +146,7 @@ The interface speaks 30 languages and follows your browser. You can pick another
 
 ## Privacy and permissions
 
-The extension has no server, no analytics and no account. It never sends anyone the sites you visit.
+The extension has no server, no analytics and no account. It doesn't send the sites you visit to anyone, unless you report one yourself.
 
 **What it connects to:**
 
@@ -152,6 +155,7 @@ The extension has no server, no analytics and no account. It never sends anyone 
 | The sources of your filter lists, for example EasyList, uBlock Origin and GitHub | Every 24 hours, or as you set it | Your IP address, like any download |
 | Brave's rule files on GitHub | Along with the lists | Your IP address |
 | This project's releases on GitHub | Once a day, can be turned off | Your IP address |
+| Your own DNS server, for the real names behind hosts on a page (Firefox and Helium) | While pages load | The same names your browser asks it for |
 | Web3Forms, for site reports | Only when you press **Send** | [What the report holds](#notes-on-a-few-of-these) and your IP address |
 
 **Why it asks for so much:**
@@ -163,7 +167,8 @@ The extension has no server, no analytics and no account. It never sends anyone 
 | `webNavigation`, `tabs` | Knowing which site a tab shows, for per-site settings, the counter and popunders |
 | `scripting` | Running the protections inside pages (MV3) |
 | `browsingData` | Forgetting the sites you chose |
-| `contentSettings`, `privacy` | The browser's own cookie, script and privacy switches |
+| `contentSettings` (Chromium), `privacy` | The browser's own cookie, script and privacy switches |
+| `dns` (Firefox and Manifest V2 packages) | Finding trackers that hide behind another name |
 | `storage`, `unlimitedStorage`, `alarms` | Keeping your settings and lists, and updating them |
 | `contextMenus`, `clipboardWrite` | "Block element" and "Copy clean link" in the right-click menu |
 
@@ -178,7 +183,7 @@ Your settings stay on your device. Found a security problem? See [SECURITY.md](S
 | | `chromium-mv2`, `firefox` | `chromium-mv3` |
 |---|---|---|
 | Who decides on a request | `adblock-rust`, live | Chrome, from converted rules |
-| Rules applied | All | Those Chrome's rule format can express. `redirect-rule` without a specific address, about 60 very long patterns and some rare options are skipped |
+| Rules applied | All that `adblock-rust` supports | Those Chrome's rule format can express. `redirect-rule` without a specific address, about 60 very long patterns and some rare options are skipped |
 | New list rules between releases | All | Additions are applied. A rule **removed** upstream stays until the next release |
 | Very large extra lists | Full | Cut at Chrome's limit of 30,000 added rules. The settings page tells you when that happens |
 | Cosmetic filtering, scriptlets, farbling | Same | Same |
@@ -192,7 +197,7 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 | Packages | Chromium MV3, Chromium MV2, Firefox | Chromium MV3 |
 | Engine checks requests live | ✅ MV2 and Firefox | ❌ |
 | `adblock-rust` | 0.13.7 (Brave 1.101 has 0.13.3) | 0.12 |
-| Lists | Brave's catalog, plus optional AdGuard lists | EasyList, EasyPrivacy, uBO, Peter Lowe |
+| Lists | Brave's catalog, plus optional AdGuard, Peter Lowe and phishing lists | EasyList, EasyPrivacy, uBO, Peter Lowe |
 | List updates | Every 24 hours | With each build |
 | Farbling, debouncing, query filtering, HTTPS upgrades, GPC | ✅ | ❌ |
 | Popunder blocking | ✅ | ❌ |
@@ -254,7 +259,7 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 - **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. Fingerprint protection doesn't wait for that: it's there from the start. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
 - **Rules per domain, in Chrome's MV3 package.** Chrome's rules go by the frame a request comes from, not by the tab: a rule for one site doesn't reach into frames of other sites on its pages. Up to 600 of Chrome's rules are used for this. Anything beyond that is left out.
-- **The request log in Chrome's MV3 package** knows for sure what was blocked, but Chrome doesn't tell which rule did it. The log finds the rule by asking the engine the same question, which can differ in rare cases.
+- **The request log in Chrome's MV3 package** shows what was blocked, but Chrome doesn't tell which rule did it, or whether another extension did. The log finds the rule by asking the engine the same question, which can differ in rare cases.
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
@@ -268,7 +273,7 @@ You need [Rust](https://rustup.rs/) with the `wasm32-unknown-unknown` target, `w
 rustup target add wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 npm ci
-npm run build     # all six packages, in dist/
+npm run build     # all packages, in dist/
 npm test
 ```
 
