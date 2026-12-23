@@ -108,18 +108,32 @@ const { Uncloaker } = await import('../../extension/background/cname.js')
 let lookups = 0
 let clock = 0
 const aliases = { 'data.shop.com': 'shop.tracker.net.', 'www.shop.com': 'www.shop.com', 'n.shop.com': '127.0.0.1' }
-const un = new Uncloaker({ resolve: async (host, flags) => { lookups++; assert.deepEqual(flags, ['canonical_name']); if (!aliases[host]) throw new Error('NS_ERROR_UNKNOWN_HOST'); return { canonicalName: aliases[host] } } }, () => clock)
-assert.equal(await un.realUrl('https://data.shop.com/a.js?b=1'), 'https://shop.tracker.net/a.js?b=1')
-await un.realUrl('https://data.shop.com/other'); assert.equal(lookups, 1)
-clock = 11 * 60000; await un.realUrl('https://data.shop.com/other'); assert.equal(lookups, 2)
-for (const u of ['https://www.shop.com/', 'https://gone.shop.com/', 'https://n.shop.com/', 'https://10.0.0.1/', 'http://nas/', 'http://[::1]/']) assert.equal(await un.realUrl(u), null, u)
+const un = new Uncloaker({ resolve: async (host, flags) => { lookups++; assert.deepEqual(flags, ['canonical_name']); if (!aliases[host]) throw new Error('NS_ERROR_UNKNOWN_HOST'); return { canonicalName: aliases[host] } } }, true, () => clock)
+assert.equal(await un.realUrl({ url: 'https://data.shop.com/a.js?b=1' }), 'https://shop.tracker.net/a.js?b=1')
+await un.realUrl({ url: 'https://data.shop.com/other' }); assert.equal(lookups, 1)
+clock = 11 * 60000; await un.realUrl({ url: 'https://data.shop.com/other' }); assert.equal(lookups, 2)
+for (const u of ['https://www.shop.com/', 'https://gone.shop.com/', 'https://n.shop.com/', 'https://10.0.0.1/', 'http://nas/', 'http://[::1]/']) assert.equal(await un.realUrl({ url: u }), null, u)
 assert.equal(lookups, 5)
 assert.deepEqual([un.usable({}), un.usable({ proxyInfo: { type: 'direct' } }), un.usable({ proxyInfo: { type: 'socks' } }), new Uncloaker(undefined).usable({})], [true, true, false, false])
 const slow = new Uncloaker({ resolve: () => new Promise((resolve) => setTimeout(resolve, 3000, { canonicalName: 'late.net' })) })
 const began = Date.now()
-assert.deepEqual(await Promise.all([slow.realUrl('https://a.shop.com/'), slow.realUrl('https://a.shop.com/')]), [null, null])
+assert.deepEqual(await Promise.all([slow.realUrl({ url: 'https://a.shop.com/' }), slow.realUrl({ url: 'https://a.shop.com/' })]), [null, null])
 assert.ok(Date.now() - began < 2800, `${Date.now() - began} ms`)
-await new Promise((resolve) => setTimeout(resolve, 2300)); assert.equal(await slow.realUrl('https://a.shop.com/'), 'https://late.net/')
+await new Promise((resolve) => setTimeout(resolve, 2300)); assert.equal(await slow.realUrl({ url: 'https://a.shop.com/' }), 'https://late.net/')
+{
+  let now = 0; let name = 'one.tracker.net'; const asked = []
+  const h = new Uncloaker({ resolve: async (...a) => { asked.push(a); return { addresses: [], canonicalName: name } } }, false, () => now)
+  const d = { url: 'https://m.shop.com/a.js', requestId: '7' }
+  assert.equal(h.knownUrl(d), null); await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(h.knownUrl(d), 'https://one.tracker.net/a.js')
+  assert.deepEqual(asked, [['m.shop.com', ['canonical_name'], d.url, '7']])
+  now = 11 * 60000; name = 'two.tracker.net'
+  assert.equal(h.knownUrl(d), 'https://one.tracker.net/a.js'); await new Promise((resolve) => setTimeout(resolve, 5))
+  assert.equal(h.knownUrl(d), 'https://two.tracker.net/a.js')
+  const refuses = new Uncloaker({ resolve: () => { throw new TypeError('No matching signature') } }, false)
+  assert.equal(refuses.knownUrl(d), null); await new Promise((resolve) => setTimeout(resolve, 5)); assert.equal(refuses.knownUrl(d), null)
+  ok('where a request can\'t wait for DNS, the real name counts from the next one on')
+}
 ok('a slow DNS server holds a page up for a second at most')
 ok('trackers hidden behind another name: asked once, and never past a proxy')
 

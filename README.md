@@ -215,8 +215,8 @@ uBlock Origin is the more mature blocker, and much of what this project blocks c
 | Regular Chrome | ✅ MV3 package, lists updated daily | ❌ Removed from the Chrome Web Store in August 2026. [uBO Lite](https://github.com/uBlockOrigin/uBOL-home) replaces it there: very light, with built-in lists that update with the extension |
 | Live request log, for finding which rule did what | ✅ Requests, popups and page filtering, with the rule and its list. It doesn't list hidden elements | ✅ More complete: hidden elements and scriptlets too |
 | Dynamic filtering, per site and per domain | ✅ The same rules and ranking, in Chrome too, in a simpler table. You can paste your "My rules" | ✅ Full matrix |
-| Trackers hidden behind a site's own address (CNAME) | ✅ In Firefox | ✅ In Firefox |
-| Filtering HTML before it loads | ✅ In Firefox, for scripts, styles and `meta`/`link` tags | ✅ In Firefox, for any element |
+| Trackers hidden behind a site's own address (CNAME) | ✅ In Firefox. In Helium from the second request on: the first one gets out | ✅ In Firefox, and in the copy built into Helium |
+| Filtering HTML before it loads | ✅ In Firefox, for scripts, styles and `meta`, `link` and `source` tags | ✅ In Firefox, for any element |
 | Track record | New, one maintainer | Over ten years, a large community, quick filter fixes |
 
 <details>
@@ -246,14 +246,14 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 
 ## Limitations
 
-- **The `brave` edition is as close as an extension can get, not identical.** An extension can't reach fonts, the CSS `device-width` query or the browser's connection limits, so those keep their real values. In Chromium it can't ask DNS either, so trackers hiding behind another name (CNAME) are only found in Firefox. Also not ported: the localhost-access permission and Shred. Farbled numbers come from a different random generator than Brave's, so they behave the same but aren't the same values.
+- **The `brave` edition is as close as an extension can get, not identical.** An extension can't reach fonts, the CSS `device-width` query or the browser's connection limits, so those keep their real values. Trackers hiding behind another name (CNAME) are found in Firefox. Helium answers the question too late for the first request, so there they're blocked from the second one on. Chrome doesn't let an extension ask at all. Also not ported: the localhost-access permission and Shred. Farbled numbers come from a different random generator than Brave's, so they behave the same but aren't the same values.
 - **Some workers keep the real values.** Pages can run code in workers, which have a fingerprint of their own, and most of them are protected like the page. What's left: service workers, workers of pages whose security policy requires Trusted Types, and in Chromium also shared workers loaded from a file and workers loaded from a file on pages whose security policy doesn't allow ours.
 - **Cross-site cookies are blocked.** Brave gives them a temporary jar instead, which an extension can't do in Chromium. If something embedded from another site needs them, set **Block cookies** to **Disabled** for the page in the panel.
 - **Language.** Sites only get your first language, not your whole list. In MV3 that leaves out requests made by a page's scripts, because Chrome's rules can't tell whether the page chose the language itself.
 - **Stand-ins.** Some lists answer a blocked request with a harmless file. For requests made by scripts (`fetch`, XHR), strict sites and Firefox can refuse it, and the page sees a failed request instead.
 - **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. Fingerprint protection doesn't wait for that: it's there from the start. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
-- **Rules per domain, in Chrome's MV3 package.** Chrome's rules go by the frame a request comes from, not by the tab: a rule for one site doesn't reach into frames of other sites on its pages. Up to 600 of Chrome's rules are used for this, more than anyone should need.
+- **Rules per domain, in Chrome's MV3 package.** Chrome's rules go by the frame a request comes from, not by the tab: a rule for one site doesn't reach into frames of other sites on its pages. Up to 600 of Chrome's rules are used for this. Anything beyond that is left out.
 - **The request log in Chrome's MV3 package** knows for sure what was blocked, but Chrome doesn't tell which rule did it. The log finds the rule by asking the engine the same question, which can differ in rare cases.
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.

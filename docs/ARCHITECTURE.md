@@ -12,7 +12,7 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | `components/brave_shields/core/browser/ad_block_engine_wrapper.cc` | Default + additional engines, 1p exemption, result merging, `StripProceduralFilters`, `MergeResourcesInto` | `Shields` in `engine/src/lib.rs` |
 | `components/brave_shields/core/browser/ad_block_component_*`, `filter_list_catalog_entry.cc` | List catalog, which engine a list goes to, permission masks | `extension/background/engine.js` |
 | `browser/net/brave_ad_block_tp_network_delegate_helper.cc` | Blocks / redirects subresource requests | `onBeforeRequest` in `background/main.js` |
-| The same file: CNAME uncloaking | Checks a request again under the name DNS gives | `background/cname.js`, Firefox only. Waits a second at most, and never asks when a proxy is used |
+| The same file: CNAME uncloaking | Checks a request again under the name DNS gives | `background/cname.js`, in Firefox and Helium. Firefox waits a second at most, and is never asked when a proxy is used. Helium only lets its built-in uBlock Origin wait, so a name counts there once it's known |
 | `browser/net/brave_ad_block_csp_network_delegate_helper.cc` | Adds `$csp` policies to documents | `onHeadersReceived` in `background/main.js` |
 | `components/debounce/core/browser/debounce_rule.cc`, `debounce_service.cc` | Skips bounce-tracking URLs | `background/debounce.js` |
 | `components/query_filter/browser/utils.cc`, `common/internal/schema_utils.cc` | Strips tracking parameters | `background/queryfilter.js` |

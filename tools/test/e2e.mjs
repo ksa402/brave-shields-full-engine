@@ -533,6 +533,18 @@ try {
     if (ff) check('a script is taken out of the page before it runs, the rest stays', source.trap === null && !source.there && source.one === 1 && source.two === 2 && source.word === '\u0645\u0631' && source.comment, source)
     else check('a rule for the source leaves the page alone in Chromium', source.trap === 'spyOnBlocker' && source.two === 2, source)
     await p.close(); await reset()
+    if (mode === 'mv2') {
+      const t = (await targets()).find((x) => x.type === 'background_page' && x.url.includes(id))
+      const b = await attach(t.targetId)
+      const can = await b.run('typeof chrome.dns?.resolve')
+      if (can !== 'function') console.log('#    this browser has no DNS for extensions')
+      else {
+        await b.run(`(() => { const ask = chrome.dns.resolve; chrome.dns.resolve = async (host, ...a) => host === 'metrics.news.example' ? { addresses: [], canonicalName: 'securepubads.g.doubleclick.net' } : ask.call(chrome.dns, host, ...a) })()`)
+        p = await open('https://news.example/named'); const first = hit('metrics.news.example').length; await p.close()
+        p = await open('https://news.example/named')
+        check('a tracker behind a name of the site itself is found from the second time on', first === 1 && !hit('metrics.news.example').length && hit('static.news.example').length === 1, [first, seen.map((x) => x.url)]); await p.close()
+      }
+    }
     if (ff) { p = await open('https://news.example/named'); check('a tracker behind a name of the site itself is found', !hit('metrics.news.example').length && hit('static.news.example').length === 1); await p.close() }
   }
 

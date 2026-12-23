@@ -40,7 +40,8 @@
     "alarms",
     "privacy",
     "contextMenus",
-    "clipboardWrite"
+    "clipboardWrite",
+    "dns"
   ],
   "content_scripts": [
     {

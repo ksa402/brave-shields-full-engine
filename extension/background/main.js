@@ -166,7 +166,7 @@ function onMainFrame (d) {
   }
 }
 
-const uncloaker = new Uncloaker(chrome.dns)
+const uncloaker = new Uncloaker(chrome.dns, !!chrome.webRequest.filterResponseData) // only Firefox has that, and waits
 const OWN = new RegExp('^' + chrome.runtime.getURL('').slice(0, -1) + '/?$')
 function onBeforeRequest (d) {
   if (!/^(https?|wss?):/.test(d.url)) return
@@ -246,7 +246,7 @@ function checkRequest (d, top, s) {
   // trackers hide best. Plus does, except for the page's own address, like uBlock Origin.
   const ownName = s.adblock !== 'aggressive' && sameSite(d.url, source)
   if (ownName && (!PLUS || hostOf(d.url) === hostOf(top))) return
-  return uncloaker.realUrl(d.url).then((real) => {
+  const behind = (real) => {
     if (!real || (ownName && sameSite(real, source))) return
     const cname = hostOf(real)
     const before = d.why
@@ -261,7 +261,8 @@ function checkRequest (d, top, s) {
     d.why = { ...before, cname, ...(before?.ask ? { ask: [real, ...before.ask.slice(1)] } : {}) }
     if (hidden.important || (hidden.matched && !hidden.has_exception)) return block(hidden)
     d.why = before && { ...before, cname }
-  })
+  }
+  return uncloaker.waits ? uncloaker.realUrl(d).then(behind) : behind(uncloaker.knownUrl(d))
 }
 
 chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest, { urls: ['<all_urls>'] }, ['blocking'])
