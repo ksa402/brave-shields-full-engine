@@ -12,7 +12,7 @@ How each part of Brave Shields maps to this extension. Paths on the left are in
 | `components/brave_shields/core/browser/ad_block_engine_wrapper.cc` | Default + additional engines, 1p exemption, result merging, `StripProceduralFilters`, `MergeResourcesInto` | `Shields` in `engine/src/lib.rs` |
 | `components/brave_shields/core/browser/ad_block_component_*`, `filter_list_catalog_entry.cc` | List catalog, which engine a list goes to, permission masks | `extension/background/engine.js` |
 | `browser/net/brave_ad_block_tp_network_delegate_helper.cc` | Blocks / redirects subresource requests | `onBeforeRequest` in `background/main.js` |
-| The same file: CNAME uncloaking | Checks a request again under the name DNS gives | `background/cname.js`, in Firefox and Helium. Firefox waits a second at most, and is never asked when a proxy is used. Helium only lets its built-in uBlock Origin wait, so a name counts there once it's known |
+| The same file: CNAME uncloaking | Checks a request again under the name DNS gives | `background/cname.js`, in Firefox and Helium. Firefox waits a second at most, and is never asked when a proxy is used. Helium itself refuses to ask then (`ERR_DNS_DIRECT_ONLY`). Helium only lets its built-in uBlock Origin wait, so a name counts there once it's known |
 | `browser/net/brave_ad_block_csp_network_delegate_helper.cc` | Adds `$csp` policies to documents | `onHeadersReceived` in `background/main.js` |
 | `components/debounce/core/browser/debounce_rule.cc`, `debounce_service.cc` | Skips bounce-tracking URLs | `background/debounce.js` |
 | `components/query_filter/browser/utils.cc`, `common/internal/schema_utils.cc` | Strips tracking parameters | `background/queryfilter.js` |
@@ -77,7 +77,7 @@ Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `s
 
 - **Rules per domain:** `shared/hostrules.js` reads and ranks them as uBlock Origin does. In MV2 `checkRequest()` asks it before the engine. In MV3 `hostConditions()` in `mv3/background/dnr.js` turns them into rules that never overlap, because "leave to the lists" can't cancel another rule in Chrome. A unit test compares both on random rules.
 - **Request log:** `background/log.js` only passes entries to an open `log/log.html`, and keeps none. That page finds the rule's text with a debug engine of its own, whose memory is free again when it closes.
-- **Page source:** `background/htmlfilter.js`. The page is parsed only to find what a rule means. Then those bytes are cut out and the rest is passed on unchanged, never written anew. A page with so many tags that Firefox would be slow to parse it is left as it is.
+- **Page source:** `background/htmlfilter.js`. The page is parsed only to find what a rule means. Then those bytes are cut out and the rest is passed on unchanged, never written anew. `findElements()` goes through the source as the browser does, so text in quotes, comments or text fields is never taken for an element. The rest is then parsed once more: if it isn't the same page without those elements, nothing is cut. A page's own `<meta>` for CSP and referrers always stays. A page with so many tags that Firefox would be slow to parse it is left as it is.
 
 ## Updates
 

@@ -3,6 +3,17 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- Shields Plus for Firefox: on a site that one of the `##^` rules is about, text from visitors that only looked like a script could be cut out of the page too. The rest could then be read differently, which could let such text run as a script. Only the element itself is cut now, and the page is left as it is unless the rest stays the same.
+- Firefox: a very large worker file could fill the extension's memory.
+- A list can't take a page's own security policy or referrer policy out of it, and many slow patterns together no longer hold up a page.
+- The checks for style sheets that load something, and for rules from the element picker, are stricter.
+
+### Fixed
+- Firefox: some workers didn't start with fingerprint protection on, because a comment or text in their file contained the word "import".
+
 ## [0.10.1] - 2026-12-23
 
 ### Security

@@ -6,6 +6,7 @@ import { checkForUpdate, updateState } from './updates.js'
 import { forget } from './forget.js'
 import { PLUS } from '../shared/edition.js'
 import { HostRules } from '../shared/hostrules.js'
+import { safeSelector } from '../shared/safe-css.js'
 
 // Web pages run our content scripts; a compromised one must not be able to
 // change settings. Only these messages are accepted from content scripts.
@@ -19,7 +20,7 @@ export function pickerFilter (pageUrl, selector) {
   let host
   try { host = new URL(pageUrl).hostname.replace(/^www\./, '') } catch { return null }
   // `,` and `~` mean something in a rule, and a host name can have them
-  if (!/^([a-z0-9_-]+(\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])$/.test(host) || typeof selector !== 'string' || !selector.trim() || selector.length > 1000 || /[\r\n{}]/.test(selector) || selector.trim().startsWith('+js')) return null
+  if (!/^([a-z0-9_-]+(\.[a-z0-9_-]+)*|\[[0-9a-f:.]+\])$/.test(host) || typeof selector !== 'string' || !selector.trim() || selector.length > 1000 || !safeSelector(selector) || /[\r\n]|^\s*(\+js|\^)|:(style|remove|remove-attr|remove-class)\(/.test(selector)) return null
   return `${host}##${selector.trim()}`
 }
 

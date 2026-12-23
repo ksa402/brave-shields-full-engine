@@ -7,14 +7,17 @@
 // uBlock Origin writes the whole page anew from what it parsed. Reading and writing HTML
 // isn't always the same page twice, which has been a way to smuggle scripts in. Here the
 // page is only searched: the bytes of what was found are left out, all others stay as
-// they came, in any encoding.
-import { slowPattern } from './popups.js'
+// they came, in any encoding. Then the rest is read once more: unless it's the same page
+// without those elements, and nothing else, all of it stays.
+import { slowPattern, patternCost, MAX_COST } from './popups.js'
 
 const LINE = /^([^#]*)#(@?)#\^(.+)$/
 const HEADERS = new Set(['location', 'refresh', 'report-to', 'set-cookie']) // the ones uBlock Origin allows
-const TAGS = { script: true, style: true, meta: false, link: false, source: false } // has it an end tag?
+const CUT = new Set(['script', 'style', 'meta', 'link', 'source'])
 const MAX_BYTES = 10 * 1024 * 1024
-const MAX_PIECES = 5000 // different ones that are looked at closely
+const MAX_RULES = 200 // for one page
+// What a page protects itself with. A list has no business there
+const KEPT = 'meta[http-equiv="content-security-policy" i], meta[name="referrer" i]'
 
 export function htmlLines (text) {
   let out = ''
@@ -30,7 +33,7 @@ function textTest (arg) {
   if (!re) { const s = arg.replace(/^(["'])(.*)\1$/, '$2'); return (text) => text.includes(s) }
   if (slowPattern(re[1])) return null
   const pattern = new RegExp(re[1], re[2])
-  return (text) => pattern.test(text)
+  return Object.assign((text) => pattern.test(text), { cost: 2 ** patternCost(re[1]) })
 }
 
 // Plain CSS and operators in turn: [{ css }, { op, arg }, ...], or null if it has
@@ -131,11 +134,16 @@ export class HtmlRules {
     const not = new Set(found.filter((r) => r.not).map((r) => r.text))
     const on = [...new Set(found.filter((r) => !r.not && !not.has(r.text) && !this.never.has(r.text)).map((r) => r.text))]
     const out = { headers: [], selectors: [] }
+    let left = 2 ** (MAX_COST + 2) // many patterns take long too, even if none does alone
     for (const text of on) {
       const header = /^responseheader\(([\w-]+)\)$/.exec(text)?.[1].toLowerCase()
       if (header) { if (HEADERS.has(header)) out.headers.push(header); continue }
-      const steps = parseSelector(text)
-      if (steps) out.selectors.push({ text, steps })
+      const steps = out.selectors.length < MAX_RULES && parseSelector(text)
+      if (!steps) continue
+      const cost = steps.reduce((sum, { test }) => sum + (test?.cost || 0), 0)
+      if (cost > left) continue
+      left -= cost
+      out.selectors.push({ text, steps })
     }
     return out.headers.length || out.selectors.length ? out : null
   }
@@ -144,13 +152,15 @@ export class HtmlRules {
 // ---------------------------------------------------------- the page ---
 // Reads a tag from the end of its name, as the browser does: a > inside a quoted value
 // doesn't end it. Returns { end: -1 if it never ends, attributes }
-const ATTRIBUTE = /[\t\n\f\r /]*(?:(>)|[^\t\n\f\r />][^\t\n\f\r />=]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|(?!["'])[^\t\n\f\r >]*))?)/y
+const ATTRIBUTE = /[\t\n\f\r /]*(?:(>)|[^\t\n\f\r />][^\t\n\f\r />=]*([\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|(?!["'])[^\t\n\f\r >]*))?)/y
+const OPEN_QUOTE = /[\t\n\f\r ]*=/y
 function readTag (html, from, most = Infinity) {
   ATTRIBUTE.lastIndex = from
   for (let attributes = 0, m; (m = ATTRIBUTE.exec(html)); attributes++) {
     if (m[1]) return { end: ATTRIBUTE.lastIndex, attributes }
     if (attributes >= most) return { end: ATTRIBUTE.lastIndex, attributes }
-    from = ATTRIBUTE.lastIndex
+    from = OPEN_QUOTE.lastIndex = ATTRIBUTE.lastIndex
+    if (m[2] === undefined && OPEN_QUOTE.test(html)) break // a quote that never closes
   }
   return { end: -1, attributes: 0 }
 }
@@ -174,71 +184,148 @@ export function tooSlow (html) {
   return false
 }
 
-// [start, end] of every element with one of these tags, outside comments. One way through
-// the page, however it's written: a regular expression for all of it took hours for a page
-// made to be slow, and the whole extension waits meanwhile.
+// Where the text of a script ends: [start, end] of its end tag, or null. After <!-- it can
+// hold a whole other script, with its end tag.
+function scriptEnd (html, from) {
+  const mark = /<!--|-->|<(\/?)script(?=[\t\n\f\r />])/gi
+  mark.lastIndex = from
+  let comment = false
+  let inner = false
+  for (let m; (m = mark.exec(html));) {
+    if (m[0] === '<!--') { if (!comment) { comment = true; mark.lastIndex -= 2 } } // <!--> is a whole one
+    else if (m[0] === '-->') comment = inner = false
+    else if (!m[1]) inner = comment
+    else if (inner) inner = false
+    else return [m.index, mark.lastIndex]
+  }
+  return null
+}
+
+// Elements the browser reads as text up to their end tag, whatever is in there
+const TEXT = new Set(['script', 'style', 'title', 'textarea', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript'])
+const MARKUP = /<(?:!--|[!?]|\/?([a-z][^\t\n\f\r />]*)|\/(?!>))/gi
+
+// Every element with one of these tags, in order: { tag, from, to }. to: -1 if it isn't
+// complete. Goes through the page as the browser does, so what only looks like an element,
+// in a comment, a quoted value or a text field, is none. One way through, however the page
+// is written: the whole extension waits meanwhile.
 export function findElements (html, tags) {
   const out = []
-  const start = new RegExp(`<!--|<(${tags.join('|')})(?=[\\s/>])`, 'gi')
-  const without = new Set() // end tags that don't come any more
-  let unended = 0
-  for (let m; (m = start.exec(html));) {
+  const ends = new Map()
+  let drawing = false // in <svg> or <math>, where a tag can close itself
+  MARKUP.lastIndex = 0
+  for (let m; (m = MARKUP.exec(html));) {
     if (!m[1]) {
-      const end = without.has('--') ? -1 : html.indexOf('-->', start.lastIndex)
-      if (end < 0) without.add('--')
-      else start.lastIndex = end + 3
+      let end
+      if (m[0] === '<!--') {
+        const close = /--!?>/g
+        close.lastIndex = MARKUP.lastIndex - 2 // <!--> is a whole one
+        if (html.startsWith('!>', MARKUP.lastIndex)) close.lastIndex += 2 // but <!--!> isn't
+        end = close.test(html) ? close.lastIndex : 0
+      } else end = html.indexOf('>', m.index) + 1
+      if (!end) break
+      MARKUP.lastIndex = end
       continue
     }
     const tag = m[1].toLowerCase()
-    let { end } = readTag(html, start.lastIndex)
-    // the browser drops a tag that never ends, with all that follows
-    if (end < 0) { if (++unended > 20) break; continue }
-    start.lastIndex = end
-    if (TAGS[tag]) {
-      if (without.has(tag)) continue
-      const close = new RegExp(`</${tag}\\s*>`, 'gi')
-      close.lastIndex = end
-      if (!close.test(html)) { without.add(tag); continue }
-      end = start.lastIndex = close.lastIndex
+    const { end } = readTag(html, MARKUP.lastIndex)
+    if (end < 0) break // the browser drops a tag that never ends, with all that follows
+    MARKUP.lastIndex = end
+    if (tag === 'svg' || tag === 'math') drawing = m[0][1] !== '/' && html[end - 2] !== '/'
+    if (m[0][1] === '/') continue
+    let to = end
+    if (TEXT.has(tag) && !(drawing && html[end - 2] === '/')) {
+      if (tag === 'script') to = scriptEnd(html, end)?.[1] ?? -1
+      else {
+        if (!ends.has(tag)) ends.set(tag, new RegExp(`</${tag}(?=[\\t\\n\\f\\r />])`, 'gi'))
+        const close = ends.get(tag)
+        close.lastIndex = end
+        to = close.test(html) ? close.lastIndex : -1
+      }
+      if (to > 0) to = readTag(html, to).end
     }
-    out.push([m.index, end])
+    if (tags.includes(tag)) out.push({ tag, from: m.index, to })
+    if (to < 0 || tag === 'plaintext') break
+    MARKUP.lastIndex = to
   }
   return out
 }
 
+// The same elements in the parsed page, in the same order
+function elementsOf (root, tags, out = []) {
+  for (const n of root.querySelectorAll([...tags, 'template'].join())) {
+    if (n.closest('noscript')) continue // text, where scripts run
+    if (tags.includes(n.localName)) out.push(n)
+    if (n.localName === 'template' && n.content) elementsOf(n.content, tags, out)
+  }
+  return out
+}
+
+// Spaces between elements can go to another place when one before them is gone
+const shape = (doc) => doc.documentElement.outerHTML.replace(/[\t\n\f\r ]+/g, '')
+function samePage (a, b) {
+  if (shape(a) === shape(b)) return true
+  // so can comments, which do nothing
+  for (const doc of [a, b]) {
+    const comments = doc.createTreeWalker(doc, NodeFilter.SHOW_COMMENT)
+    const all = []
+    while (comments.nextNode()) all.push(comments.currentNode)
+    all.forEach((c) => c.remove())
+  }
+  return shape(a) === shape(b)
+}
+
 // bytes: the page. Returns { ranges: [[start, end]], rules: texts that matched }
 export function findPieces (bytes, charset, selectors) {
-  const page = new TextDecoder(charset || 'utf-8').decode(bytes)
-  if (tooSlow(page)) { console.warn('Shields: page left as it is, it would take too long'); return { ranges: [], rules: [] } }
-  const decoder = new TextDecoder(charset || 'utf-8')
+  const nothing = { ranges: [], rules: [] }
+  const leave = (why) => { console.warn('Shields: page left as it is, ' + why); return nothing }
+  const read = (part) => new TextDecoder(charset || 'utf-8').decode(part)
+  const page = read(bytes)
+  if (tooSlow(page)) return leave('it would take too long')
   const parse = (html) => new DOMParser().parseFromString(html, 'text/html')
   const doc = parse(page)
-  const rules = []
-  const found = new Set()
+  const found = new Map() // element -> rules
   for (const { text, steps } of selectors) {
     let nodes = []
     try { nodes = select(doc, steps) } catch {} // not valid CSS
-    nodes = nodes.filter((n) => Object.hasOwn(TAGS, n.localName))
-    if (!nodes.length) continue
-    rules.push(text)
-    for (const n of nodes) found.add(n)
+    for (const n of nodes) {
+      if (!CUT.has(n.localName) || n.matches(KEPT)) continue
+      if (!found.has(n)) found.set(n, [])
+      found.get(n).push(text)
+    }
   }
-  const ranges = []
-  if (!found.size) return { ranges, rules }
+  if (!found.size) return nothing
   // one character per byte, so a place in the text is a place in the page
   const plain = new TextDecoder('latin1').decode(bytes)
-  const tags = [...new Set([...found].map((n) => n.localName))]
-  const wanted = new Set([...found].map((n) => n.outerHTML))
-  const known = new Map() // the same piece can be there many times
-  for (const [from, to] of findElements(plain, tags)) {
-    const text = plain.slice(from, to)
-    if (!known.has(text)) {
-      if (known.size >= MAX_PIECES) continue
-      known.set(text, wanted.has(parse(decoder.decode(bytes.subarray(from, to))).querySelector(tags.join())?.outerHTML))
-    }
-    if (known.get(text)) ranges.push([from, to])
+  const tags = [...new Set([...found.keys()].map((n) => n.localName))]
+  const places = findElements(plain, tags)
+  const ranges = []
+  const rules = new Set()
+  for (const tag of tags) {
+    const here = places.filter((p) => p.tag === tag)
+    const nodes = elementsOf(doc, [tag])
+    if (here.length !== nodes.length) continue // it isn't clear which is which
+    nodes.forEach((n, i) => {
+      if (!found.has(n) || here[i].to < 0) return
+      ranges.push([here[i].from, here[i].to])
+      found.get(n).forEach((r) => rules.add(r))
+      n.remove()
+    })
   }
-  return { ranges, rules }
+  if (!ranges.length) return leave('what a rule is about has no clear place')
+  ranges.sort((a, b) => a[0] - b[0])
+  const rest = read(without(bytes, ranges))
+  if (tooSlow(rest) || !samePage(parse(rest), doc)) return leave('it would become another one')
+  return { ranges, rules: [...rules] }
+}
+
+// The page without these parts
+function without (bytes, ranges) {
+  const kept = new Uint8Array(bytes.length)
+  let length = 0
+  let at = 0
+  for (const [from, to] of [...ranges, [bytes.length, bytes.length]]) { kept.set(bytes.subarray(at, from), length); length += from - at; at = to }
+  return kept.subarray(0, length)
 }
 
 const charsetOf = (text) => /charset\s*=\s*["']?\s*([\w-]+)/i.exec(text)?.[1]
@@ -266,11 +353,7 @@ export function filterPage (d, headers, selectors, removed) {
       const charset = charsetOf(header('content-type')) || charsetOf(new TextDecoder('latin1').decode(bytes.subarray(0, 1024)))
       const { ranges, rules } = findPieces(bytes, charset, selectors)
       if (ranges.length) {
-        const kept = new Uint8Array(size)
-        let length = 0
-        at = 0
-        for (const [from, to] of [...ranges, [size, size]]) { kept.set(bytes.subarray(at, from), length); length += from - at; at = to }
-        chunks = [kept.slice(0, length).buffer]
+        chunks = [without(bytes, ranges).slice().buffer]
         rules.forEach(removed)
       }
     } catch (e) { console.warn('Shields: page left as it is:', e) }

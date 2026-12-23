@@ -61,7 +61,7 @@ function handler (scheme) {
       return
     }
     if (u.pathname.endsWith('.zip')) return send('application/zip', RELEASE.body)
-    if (u.pathname === '/worker.js') return send('text/javascript', `fetch('answer.json').then((r) => r.text()).then((answer) => postMessage({ ...${LOOK}, place: location.href, answer }))`)
+    if (u.pathname === '/worker.js') return send('text/javascript', `${u.search === '?words' ? '// please import data from "the page"\n' : u.search === '?big' ? `/*${'x'.repeat(5e6)}*/` : ''}fetch('answer.json').then((r) => r.text()).then((answer) => postMessage({ ...${LOOK}, place: location.href, answer }))`)
     if (u.pathname.endsWith('.js')) return send('text/javascript', `window.loaded=(window.loaded||[]);loaded.push(${JSON.stringify(host + u.pathname)})`)
     if (u.pathname === '/setcookie') return send('text/html', page('c'), { 'set-cookie': ['plain=1; SameSite=None; Secure; Path=/', 'chips=1; SameSite=None; Secure; Path=/; Partitioned'] })
     if (u.pathname === '/font.woff2') return send('font/woff2', 'x')
@@ -97,9 +97,11 @@ function handler (scheme) {
       const blob = (code) => URL.createObjectURL(new Blob([code], { type: 'text/javascript' })); const now = ${JSON.stringify(`postMessage(${LOOK})`)}
       const start = (name, url, options) => { new Worker(url, options).onmessage = (e) => { told[name] = e.data } }
       start('atOnce', blob(now)); setTimeout(() => { start('blob', blob(now)); start('module', blob(now), { type: 'module' }); start('data', 'data:text/javascript,' + encodeURIComponent(now))
-      start('file', '/worker.js?a=1'); start('fileModule', '/worker.js', { type: 'module' }) }, 500)</script>`))
+      start('file', '/worker.js?a=1'); start('fileModule', '/worker.js', { type: 'module' }); start('words', '/worker.js?words'); start('big', '/worker.js?big') }, 500)</script>`))
     if (u.pathname === '/answer.json') return send('application/json', 'ok')
     if (u.pathname === '/source') return send('text/html; charset=windows-1256', Buffer.concat([Buffer.from(page('<script>window.one=1</script><script id="t">window.trap="spyOnBlocker"</script><!-- <script id="t">window.trap="spyOnBlocker"</script> --><script>window.two=2</script><p id="w">')), Buffer.from([0xe3, 0xd1]), Buffer.from('</p>')]), { refresh: '900' })
+    // Safe as it is: what looks like an element is in quotes. Cut out of there, the quotes would pair up differently
+    if (u.pathname === '/quotes') return send('text/html', page(`<script src="/ad.js"></script><a title="<script src='/ad.js' src='">one</a><a title='></script>" onmouseover="window.trap=1" id="bad" x="'>two</a><p class="c">site</p><script>window.two=2</script>`))
     if (u.pathname === '/endless') return send('text/html', page('<script>window.trap="spyOnBlocker"</script><script>window.two=2</script>' + '<!--'.repeat(500000)))
     if (u.pathname === '/named') return send('text/html', page('<script src="https://metrics.news.example/a.js"></script><script src="https://static.news.example/b.js"></script>'))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
@@ -431,9 +433,9 @@ try {
   check('a page\'s first script is too late to read real values, in a data: frame too', first[0] === true && first[1] === true, first)
   // Workers: the same values as the page, from a blob, a file and a module, at once and later
   await p.close(); p = await open('https://news.example/workers')
-  await until(() => p.run('Object.keys(window.told).length === 6'), 8000)
+  await until(() => p.run('Object.keys(window.told).length === 8'), 8000)
   const w = await p.run('({ page: window.look(), told: window.told })')
-  const kinds = ['blob', 'module', 'data', 'file', 'fileModule']
+  const kinds = ['blob', 'module', 'data', 'file', 'fileModule', 'words', 'big']
   // before the settings arrive: made-up values, like the page's own first script
   // (navigator.connection only goes once the settings are here, for both)
   check('a worker started at once gets no real graphics card, languages or canvas', w.told.atOnce?.gpu === w.page.gpu && w.told.atOnce.noise && w.told.atOnce.languages === w.page.languages, w.told.atOnce)
@@ -444,7 +446,7 @@ try {
   await p.close(); await site('news.example', { fingerprinting: 'off' }); p = await open('https://news.example/')
   check('fingerprint protection off: the real values', await p.run(NATIVE) && await p.run(`!(${FARBLED})(window)`))
   await p.close(); p = await open('https://news.example/workers')
-  await until(() => p.run('Object.keys(window.told).length === 6'), 8000); await sleep(1000)
+  await until(() => p.run('Object.keys(window.told).length === 8'), 8000); await sleep(1000)
   const real = await p.run('({ page: window.look(), told: window.told })')
   check('... in workers too', ['blob', 'module', 'file'].every((k) => real.told[k]?.cores === real.page.cores && real.told[k].gpu === real.page.gpu && real.page.gpu !== 'Brave'), real)
   await p.close(); await reset()
@@ -534,6 +536,14 @@ try {
     if (ff) check('a script is taken out of the page before it runs, the rest stays', source.trap === null && !source.there && source.one === 1 && source.two === 2 && source.word === '\u0645\u0631' && source.comment, source)
     else check('a rule for the source leaves the page alone in Chromium', source.trap === 'spyOnBlocker' && source.two === 2, source)
     await p.close()
+    if (ff) {
+      await msg({ type: 'setGlobal', patch: { customFilters: 'news.example##^script[src="/ad.js"]\nnews.example##^script:has-text(spyOnBlocker)' } }); await sleep(1500)
+      await until(async () => (await msg({ type: 'getOptions' })).engine.state === 'ready')
+      p = await open('https://news.example/quotes')
+      const quotes = await p.run('({ bad: !!document.querySelector("[onmouseover]"), two: window.two, scripts: document.querySelectorAll("script[src]").length, title: document.querySelector("a").title })')
+      check('what only looks like an element stays, so nothing in quotes gets out of them', !quotes.bad && quotes.two === 2 && quotes.scripts === 0 && quotes.title.startsWith('<script'), quotes)
+      await p.close()
+    }
     if (ff) { p = await open('https://news.example/endless'); check('... also on a page made to be slow to search', await until(() => p.run('window.two === 2 && window.trap === undefined'), 10000)); await p.close() }
     await reset()
     if (mode === 'mv2') {

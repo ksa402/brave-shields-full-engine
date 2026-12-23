@@ -32,7 +32,7 @@ const CHAIN_WINDOW_MS = 10000 // how long a new tab's redirects are checked
 // steps the worst address could take, as a power of two. Every part that can match in
 // several ways multiplies them.
 const TESTED_LENGTH = 1024 // of an address: what a popup rule looks for is near the start
-const MAX_COST = 26 // some 60 million steps, a fraction of a second
+export const MAX_COST = 26 // some 60 million steps, a fraction of a second
 const ANY_LENGTH = 8 // a repeat without limit, over addresses of that length
 export function patternCost (source) {
   // a pattern can begin at every character unless it's tied to the start

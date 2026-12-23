@@ -156,6 +156,18 @@ assert.deepEqual([
 assert.equal(withProtection('postMessage(1); import("./x.js")', 'ours;', false), 'ours;')
 assert.match(withProtection("'use strict'; import { a } from './a.js'", 'ours;', false), /^import "data:text\/javascript,ours%3B";/)
 assert.equal(withProtection("import './a.js'", 'ours;', true), 'ours;')
+for (const x of ['import"a"', 'import a from "a"', 'import a,{b as c}from\'a\'', 'import * as a from "a"', '/* " */import {\n a,\n b\n} from "a"', 'x=/["\']/;import{a}from"a"', 'const a = 4 / 2\nimport b from "b"']) assert.match(withProtection(x, 'ours;', false), /^import "data:/, x)
+for (const x of ['// please import data from "the page"', '/* import a from "a" */', 'self.x = "import a from \'a\'"', "x='import \"a\"'", '`\nimport a from "a"\n`', 'x=/["\']/;y="import a from \'a\'"', 'x = {import: "a"}', 'a.import("b")', 'import("a")', 'import.meta.url', 'const from = 1 // import\nx = "a"']) {
+  const all = withProtection(x, 'ours;', false)
+  assert.equal(all, 'ours;', x)
+}
+{
+  const started = Date.now()
+  for (const x of ['/*', '`', '"\\', 'import ', 'import a from ', '=/[', '=/a', ' ', 'import{', "'"]) withProtection(x.repeat(2 * 1024 * 1024 / x.length), 'ours;', false)
+  const took = Date.now() - started
+  assert.ok(took < 20000, `too slow: ${took}`)
+  console.log('   2 MB files made to be slow, all ten:', took, 'ms')
+}
 ok('workers: a CSP that forbids ours leaves them to the page, and ours comes before imports')
 
 // --- backup, picker, messages, clean links
@@ -171,7 +183,7 @@ await settings.importData(copy)
 ok('list updates: on time for every choice, 24 hours otherwise')
 ok('backup: round-trips, and bad values never get in')
 assert.equal(pickerFilter('https://www.news.com/a', 'div.ad > a'), 'news.com##div.ad > a')
-for (const s of ['+js(x)', 'a\nb', 'a{}', '', 5]) assert.equal(pickerFilter('https://news.com/', s), null)
+for (const s of ['+js(x)', '^script', ' ^responseheader(set-cookie)', '.a:style(color: red)', '.a:remove()', '.a/**/', '.a, .b)', 'a\nb', 'a{}', '', 5]) assert.equal(pickerFilter('https://news.com/', s), null)
 assert.equal(allowed({ type: 'setGlobal' }, { url: 'https://evil.com/' }), false)
 assert.equal(allowed({ type: 'setGlobal' }, { url: 'chrome-extension://id/options/options.html' }), true)
 ok('web pages cannot change settings')
@@ -435,7 +447,7 @@ ok('scriptlets packaged for Chrome')
     const shields = new wasm.Shields(new wasm.EngineBuilder(), list); shields.use_resources(marked)
     return JSON.parse(shields.url_cosmetic_resources('https://bank.example/', true))
   }
-  for (const rule of ['##x{}input{background:url(https://evil.example/1)}y', '##.a{color:red}/*', '##.a:is(/* (*/ ) x{} input[value^="a"]{background:url(https://evil.example/1)} y', '##input:style(background:url(https://evil.example/1))', '##input:style(background:\\75rl(https://evil.example/1))', '##.a:style(color:red} input{background:red)', '##.a:style(background:image-set("https://evil.example/1" 1x))', '##.a:style(background:src("https://evil.example/1"))']) {
+  for (const rule of ['##x{}input{background:url(https://evil.example/1)}y', '##.a{color:red}/*', '##.a:is(/* (*/ ) x{} input[value^="a"]{background:url(https://evil.example/1)} y', '##input:style(background:url(https://evil.example/1))', '##input:style(background:\\75rl(https://evil.example/1))', '##.a:style(color:red} input{background:red)', '##.a:style(background:image-set("https://evil.example/1" 1x))', '##.a:style(background:src("https://evil.example/1"))', '##.a:style(background:image("https://evil.example/1"))', '##.a:style(background:cross-fade("https://evil.example/1", red, 50%))']) {
     const r = page('bank.example' + rule, 1)
     assert.ok(!/evil|\{color|\} input/.test(JSON.stringify([safeSelectors(r.hide_selectors), safeSelectors(r.force_hide_selectors), safeActions(r.procedural_actions)])), rule)
   }
@@ -444,7 +456,11 @@ ok('scriptlets packaged for Chrome')
   assert.equal(safeActions(page('bank.example##.c:has-text(/^(a+)+$/)\nbank.example##.d:has-text(/^Ad[0-9]+$/)', 0).procedural_actions).length, 1, 'a slow expression')
   for (const x of ['.a', '#a > b:has(> i[title="}{/*"])', 'a[href^="https://x.y/url("]', '.w-1\\/2', ':is(.a, .b):not([x])']) assert.ok(safeSelector(x), x)
   for (const x of ['a{}', 'a/**/b', 'a[x', 'a)', 'a"b', "a'", 'a\\', 'a<b', 'a[x="1\n"]', 'a;b', ':foo(url(x))', ':foo(\\75 rl(x))', null]) assert.ok(!safeSelector(x), String(x))
-  assert.deepEqual(['a{b:url(x)}', 'a{b:\\75 rl(x)}', '@import "x"', 'a{b:image-set("x" 1x)}', 'a{content:"url(x)"}', '.a{display:none !important}'].map(loadsSomething), [true, true, true, true, false, false])
+  assert.deepEqual(['a{b:url(x)}', 'a{b:\\75 rl(x)}', '@import "x"', 'a{b:image-set("x" 1x)}', 'a{content:"url(x)"}', '.a{display:none !important}', 'a{b:u\\rl(x)}', 'a{b:\\src("x")}', '/* " */a{b:url(x)}/* " */', 'a{content:"'].map(loadsSomething), [true, true, true, true, false, false, true, true, true, true])
+  const { TWITCH_SDA_CSS } = await imp('shared/twitch.js')
+  const { googleCss, GOOGLE_OPTIONS } = await imp('shared/google.js'); const { xCss } = await imp('shared/x.js')
+  const sheets = [TWITCH_SDA_CSS, googleCss('https://www.google.com/search?q=a', Object.fromEntries(GOOGLE_OPTIONS.map((k) => [k, true]))), xCss('https://x.com/', { adblock: 'standard' }, { xAds: true })]
+  assert.deepEqual(sheets.map((x) => x.length > 0 && !loadsSomething(x)), [true, true, true])
   const template = { name: 'x.js', aliases: [], kind: { mime: 'application/javascript' }, content: btoa('f("{{1}}")') }
   assert.deepEqual(JSON.parse(markTrusted(JSON.stringify([template, { ...template, content: btoa('f()') }]))).map((x) => x.permission), [1, undefined])
   const trusted = 'bank.example##+js(trusted-set-cookie, a, b)'
@@ -648,18 +664,26 @@ ok('scriptlets packaged for Chrome')
   assert.ok(all > 50 && bad / all < 0.1, `${bad} of ${all}`)
   ok(`rules for the page's source: ${all - bad} of ${all} in the lists are understood`)
 
-  const cut = (h, ...tags) => findElements(h, tags).map(([a, b]) => h.slice(a, b))
-  assert.deepEqual(cut('<SCRIPT src="a>b">1</script ><!-- <script>2</script> --><scripty><meta x=\'>\'><script>3', 'script', 'meta'), ['<SCRIPT src="a>b">1</script >', "<meta x='>'>"])
-  assert.deepEqual(cut('<!-- <style>a</style><style a="b', 'style'), ['<style>a</style>'])
+  const cut = (h, ...tags) => findElements(h, tags).map(({ from, to }) => to < 0 ? null : h.slice(from, to))
+  assert.deepEqual(cut('<SCRIPT src="a>b">1</script ><!-- <script>2</script> --><scripty><meta x=\'>\'><script>3', 'script', 'meta'), ['<SCRIPT src="a>b">1</script >', "<meta x='>'>", null])
+  assert.deepEqual(cut('<style>a</style><style a="b', 'style'), ['<style>a</style>'])
+  // what the browser doesn't see as an element isn't one
+  const s = '<script>x</script>'
+  for (const [a, b] of [['<a title="', '">'], ["<a title='", "'>"], ['</a title="', '">'], ...['textarea', 'title', 'xmp', 'iframe', 'noembed', 'noframes', 'noscript', 'style'].map((x) => [`<${x}>`, `</${x} >`]), ['<!--a', '-->'], ['<!--!>', '-->'], ['<!--', '--!>'], ['<script><!--<script>', '--></script>']]) assert.equal(cut(s + a + s + b + s, 'script').filter((x) => x === s).length, 2, a)
+  assert.equal(cut('<!-->' + s + '<!--->' + s + '<! x>' + s + '<?x>' + s + '</ x>' + s + '</>' + s + '<svg><title/></svg>' + s + '< a="' + s, 'script').length, 8)
+  assert.deepEqual(cut(s + '<plaintext>' + s, 'script'), [s])
+  assert.deepEqual(cut(s + '<a title="' + s, 'script'), [s])
   const MB = 1024 * 1024
   const many = (x, size = 10 * MB) => x.repeat(size / x.length)
   let attributes = '<p '
   for (let i = 0; i < 6000; i++) attributes += `a${i}=">"`
   assert.deepEqual([many('<div>'), attributes, many('<a b="'), '<a '.repeat(4000) + 'b="' + many('x') + '"'].map(tooSlow), [true, true, true, true])
   assert.deepEqual([many('<p class="a">x</p>', MB / 3), `<img src="data:${many('A')}">`, many('a < b '), many('<!--')].map(tooSlow), [false, false, false, false])
+  const heavy = new HtmlRules(htmlLines(Array.from({ length: 300 }, (_, i) => `x.com##^script:has-text(/a.*b.*${i}/)\n`).join('') + 'x.com##^script:has-text(ad)\n')).for('x.com', 'x.com').selectors
+  assert.ok(heavy.length < 100 && heavy.at(-1).text === 'script:has-text(ad)', `patterns that take long together: ${heavy.length}`)
   // hours, before; the limit is generous for a busy computer
   const started = Date.now()
-  for (const x of ['<!--', '<script ', '<script>', '<script a="', '<script   =   ']) findElements(many(x, 5 * MB), ['script', 'style'])
+  for (const x of ['<!-->', '<script><!--', '<script></script', '<style></style', '<title>', '</a b="', '<svg/><style/>', '<!--', '<script ', '<script>', '<script a="', '<script   =   ']) findElements(many(x, 5 * MB), ['script', 'style'])
   assert.ok(Date.now() - started < 30000, 'too slow')
   ok("a page can't hold up the search in its source")
 }

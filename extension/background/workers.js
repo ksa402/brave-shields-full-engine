@@ -8,12 +8,22 @@ import { pageProtections } from '../shared/farbling.js'
 
 const codeFor = (cfg) => `(${pageProtections})(${JSON.stringify({ farbling: cfg.farbling, gpc: cfg.gpc, forceEnglish: cfg.forceEnglish, word: cfg.word, hook: null, worker: { pending: null, url: null, load: false, open: false, ff: true, ints: null } })});\n`
 
-// Imports run first in a module, whatever is in front of them
-const IMPORTS = /(^|[;}\s])import\s*(["'{*]|[\w$]+[\s,])/
+// Imports run first in a module, whatever is in front of them. Only a module can have
+// one, and one of ours would stop any other worker, so the words "import" and "from" in a
+// comment or a string must not count: those are skipped.
+const PARTS = new RegExp([
+  /\/\/[^\n\r\u2028\u2029]*/, /\/\*[^]*?(?:\*\/|$)/, // comments
+  /"[^"\\\n\r]*(?:\\[^][^"\\\n\r]*)*"?/, /'[^'\\\n\r]*(?:\\[^][^'\\\n\r]*)*'?/, /`[^`\\]*(?:\\[^][^`\\]*)*`?/,
+  /\/(?<=(?:[(,=:[!&|?{};+\-*%<>^~\n\r]|\breturn|^)[ \t]*\/)(?:[^\\/[\n\r]|\\.|\[(?:[^\]\\\n\r]|\\.){0,200}\]){1,200}\//, // a regular expression
+  /(?<![\w$.#])import\s*(?=["'{*\w$])(?:(?:(?!import\b)[\w$\s{},*])*[\s}]from\s*)?["']/
+].map((x) => x.source).join('|'), 'g')
+const hasImports = (text) => { PARTS.lastIndex = 0; for (let m; (m = PARTS.exec(text));) if (m[0].startsWith('import')) return true; return false }
 export function withProtection (text, code, limited) {
-  if (limited || !IMPORTS.test(text)) return code
+  if (limited || !hasImports(text)) return code
   return `import ${JSON.stringify('data:text/javascript,' + encodeURIComponent(code))};\n`
 }
+
+const MAX_BYTES = 2 * 1024 * 1024 // kept while waiting. Imports are at the start of a file
 
 export function watchWorkerFiles (frameConfig) {
   if (!chrome.webRequest.filterResponseData) return
@@ -33,14 +43,30 @@ export function watchWorkerFiles (frameConfig) {
     const limited = d.responseHeaders.some((h) => h.name.toLowerCase() === 'content-security-policy')
     const body = chrome.webRequest.filterResponseData(d.requestId)
     const chunks = []
-    body.ondata = (e) => chunks.push(e.data)
+    let size = 0
+    let passing = false
+    // Our code, then what has come of the file. A worker must start even if this fails
+    const pass = async () => {
+      passing = true
+      try {
+        const cfg = await config
+        if (cfg?.shields && (cfg.farbling || cfg.gpc || cfg.forceEnglish)) {
+          const text = await new Blob(chunks).text()
+          body.write(new TextEncoder().encode(withProtection(text, codeFor(cfg), limited)))
+        }
+      } catch (e) { console.warn('Shields: worker left as it is:', e) }
+      for (const c of chunks.splice(0)) body.write(c)
+    }
+    body.ondata = (e) => {
+      chunks.push(e.data)
+      size += e.data.byteLength
+      if (passing || size <= MAX_BYTES) return
+      body.suspend() // the rest waits in the network, not here
+      pass().then(() => body.disconnect())
+    }
     body.onstop = async () => {
-      const cfg = await config
-      if (cfg?.shields && (cfg.farbling || cfg.gpc || cfg.forceEnglish)) {
-        const text = await new Blob(chunks).text()
-        body.write(new TextEncoder().encode(withProtection(text, codeFor(cfg), limited)))
-      }
-      for (const c of chunks) body.write(c)
+      if (passing) return
+      await pass()
       body.close()
     }
   }, filter, ['blocking', 'responseHeaders'])

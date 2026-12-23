@@ -3,12 +3,14 @@
 // spelling of url(). With those a list could write rules of its own, and a rule that
 // loads something can tell its server what someone types.
 
-// The text without its strings, escapes resolved. null: it doesn't end as it should
+// The text without its strings, escapes resolved. null: it doesn't end as it should, or
+// has a comment, which can hide where a string begins
 function bare (text) {
   let out = ''
   const open = []
   for (let i = 0; i < text.length; i++) {
     const c = text[i]
+    if (c === '/' && text[i + 1] === '*') return null
     if (c === '"' || c === "'") {
       for (i++; text[i] !== c; i++) {
         if (i >= text.length || text[i] === '\n' || text[i] === '\r' || text[i] === '\f') return null
@@ -42,18 +44,21 @@ export function safeSelector (selector) {
   if (typeof selector !== 'string') return false
   if (/^[\w\s.#>+~,:-]*$/.test(selector)) return true // most of them
   const text = bare(selector)
-  return text !== null && !/[{}<;]|\/\*|\*\//.test(text) && !LOADS.test(text)
+  return text !== null && !/[{}<;]|\*\//.test(text) && !LOADS.test(text)
 }
 export const safeSelectors = (list) => (list || []).filter(safeSelector)
 
-const UNSAFE = /[{}<]|\bsrc\(/i
+const safeStyle = (style) => {
+  const text = typeof style === 'string' ? bare(style) : null
+  return text !== null && !/[{}<]/.test(style) && !LOADS.test(text)
+}
 const REGEX = /^\/(.+)\/[a-z]*$/s
 // Procedural rules: selectors at any place, a style, and expressions that are run on
 // the page's text. slow: (source) => would it take too long?
 export const safeActions = (list, slow = () => false) => (list || []).filter((json) => {
   try {
     const { action, selector } = JSON.parse(json)
-    if (action?.type === 'style' && UNSAFE.test(action.arg)) return false
+    if (action?.type === 'style' && !safeStyle(action.arg)) return false
     return parts(selector).every(({ type, arg }) => {
       if (type === 'css-selector') return safeSelector(arg)
       const source = typeof arg === 'string' ? REGEX.exec(arg)?.[1] : null
@@ -63,9 +68,8 @@ export const safeActions = (list, slow = () => false) => (list || []).filter((js
 })
 const parts = (selector) => selector.flatMap((op) => [op, ...(Array.isArray(op.arg) ? parts(op.arg) : [])])
 
-// A whole style sheet of ours: does any of it load something?
+// A whole style sheet of ours: does any of it load something, or can't that be told?
 export function loadsSomething (css) {
-  const text = css.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g, '""')
-    .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, hex) => String.fromCodePoint(Math.min(parseInt(hex, 16), 0x10ffff)))
-  return LOADS.test(text)
+  const text = bare(css)
+  return text === null || LOADS.test(text)
 }
