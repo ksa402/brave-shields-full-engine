@@ -751,6 +751,12 @@ try {
     const iu = issue && new URL(issue)
     check('the GitHub link opens a filled-in issue without the query string', iu?.hostname === 'github.com' && iu.searchParams.get('url') === 'https://news.example/ads' && iu.searchParams.get('package').startsWith(`${edition}-${pkg}`) && !issue.includes('secret'), issue)
     await pop.close()
+    const low = await open(`chrome-extension://${id}/popup/popup.html?tab=${tid}`)
+    await low.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 400, deviceScaleFactor: 1, mobile: false })
+    await low.run('for (const d of document.querySelectorAll("details")) d.open = true')
+    const fit = await low.run('(() => { const d = document.documentElement; scrollTo(0, 50); return { client: d.clientWidth, content: d.scrollWidth, scrolled: scrollY } })()')
+    check('a panel taller than its window scrolls without scrollbars', fit.client === 340 && fit.content === 340 && fit.scrolled === 50, fit)
+    await low.close()
 
     // Every language: the right one shows, nothing is cut off or sticks out
     const langs = fs.readdirSync(path.join(extDir, 'ui', 'locales')).map((f) => f.replace('.json', ''))

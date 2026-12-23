@@ -1,3 +1,6 @@
+/* Browsers limit the panel's height. A scrollbar would then take part of the fixed width
+   and bring a sideways one with it. The wheel, touch and keys still scroll. */
+html { scrollbar-width: none; }
 body { width: 340px; }
 header { padding: 14px 16px 12px; background: var(--bg2); border-bottom: 1px solid var(--line); }
 .site { font-weight: 600; font-size: 14px; word-break: break-all; margin-bottom: 10px; }
