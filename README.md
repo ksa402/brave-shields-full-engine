@@ -32,7 +32,7 @@ Click a button to download the latest version.
 |---|:---:|:---:|
 | **Chrome, Edge, Opera, Vivaldi**<br>and most other Chromium browsers | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.zip) |
 | **[Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium)**<br>Chromium browsers that still run Manifest V2 | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.zip) |
-| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.9.6/shields-brave-firefox.xpi) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.9.6/shields-plus-firefox.xpi) |
+| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.0/shields-brave-firefox.xpi) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.0/shields-plus-firefox.xpi) |
 
 **Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
 
@@ -207,7 +207,9 @@ A different take on the same idea, compared at v1.0.10 ([`f2bbe74`](https://gith
 
 ### With [uBlock Origin](https://github.com/gorhill/uBlock)
 
-uBlock Origin is the more mature blocker, and much of what this project blocks comes from its filters and scriptlets. If blocking is all you want and your browser still runs it, it's the safer choice. This project is for people who want Brave Shields' privacy features along with the blocking. Use one or the other, not both.
+uBlock Origin is the more mature blocker. Brave's lists, which this project uses, contain nearly all of its own filters, and most of the scriptlet rules here come from them. If blocking is all you want and your browser still runs uBlock Origin, use that. This project is for people who want Brave Shields' privacy features along with the blocking. Use one or the other, not both.
+
+uBlock Origin often shows a higher number on the same page. Like Brave, this project's Standard mode mostly lets a site's requests to itself through, including its own statistics, and uBlock Origin blocks those too. Aggressive mode blocks them here as well.
 
 | | This project (Plus) | uBlock Origin |
 |---|---|---|
