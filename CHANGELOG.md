@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.10.2] - 2026-12-23
 
 ### Security
 - Shields Plus for Firefox: on a site that one of the `##^` rules is about, text from visitors that only looked like a script could be cut out of the page too. The rest could then be read differently, which could let such text run as a script. Only the element itself is cut now, and the page is left as it is unless the rest stays the same.
@@ -354,6 +354,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.10.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.2
 [0.10.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.1
 [0.10.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.0
 [0.9.6]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.6
