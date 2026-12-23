@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.9.6] - 2026-12-23
 
 ### Fixed
 - The panel showed a scrollbar at the side and another at the bottom, which cut off its right edge, when it was taller than the browser allows. It scrolls without them now. Most visible in Firefox.
@@ -323,6 +323,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.9.6]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.6
 [0.9.5]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.5
 [0.9.4]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.4
 [0.9.3]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.9.3
