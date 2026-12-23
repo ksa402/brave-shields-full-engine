@@ -99,6 +99,8 @@ function handler (scheme) {
       start('atOnce', blob(now)); setTimeout(() => { start('blob', blob(now)); start('module', blob(now), { type: 'module' }); start('data', 'data:text/javascript,' + encodeURIComponent(now))
       start('file', '/worker.js?a=1'); start('fileModule', '/worker.js', { type: 'module' }) }, 500)</script>`))
     if (u.pathname === '/answer.json') return send('application/json', 'ok')
+    if (u.pathname === '/source') return send('text/html; charset=windows-1256', Buffer.concat([Buffer.from(page('<script>window.one=1</script><script id="t">window.trap="spyOnBlocker"</script><!-- <script id="t">window.trap="spyOnBlocker"</script> --><script>window.two=2</script><p id="w">')), Buffer.from([0xe3, 0xd1]), Buffer.from('</p>')]), { refresh: '900' })
+    if (u.pathname === '/named') return send('text/html', page('<script src="https://metrics.news.example/a.js"></script><script src="https://static.news.example/b.js"></script>'))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
       const [ai, all, ask, dir] = { ar: ['\u0648\u0636\u0639 AI', '\u0627\u0644\u0643\u0644', '\u0623\u0633\u0626\u0644\u0629 \u0623\u062e\u0631\u0649', 'rtl'], ja: ['AI \u30e2\u30fc\u30c9', '\u3059\u3079\u3066', '\u95a2\u9023\u3059\u308b\u8cea\u554f', 'ltr'] }[u.searchParams.get('hl')] || ['AI Mode', 'All', 'People also ask', 'ltr']
@@ -203,6 +205,8 @@ function addBridge () {
   document.documentElement.dataset.bridge = browser.runtime.getURL('')`)
   fs.writeFileSync(path.join(extDir, 'test-bridge.js'), `import { handleShared } from './background/messages.js'
     import { startPicker } from './background/menus.js'
+    const ask = browser.dns.resolve
+    browser.dns.resolve = async (host, flags) => host === 'metrics.news.example' ? { addresses: [], canonicalName: 'securepubads.g.doubleclick.net' } : ask.call(browser.dns, host, flags)
     browser.runtime.onMessage.addListener((msg, sender) => {
       if (msg.type !== '__test') return
       const m = msg.m
@@ -217,6 +221,19 @@ function addBridge () {
         }
         await browser.tabs.remove(tab.id)
         return seen
+      })
+      // the request log: what does it say about a page opened after it?
+      if (m.type === '__log') return browser.tabs.create({ url: browser.runtime.getURL('log/log.html') }).then(async (tab) => {
+        const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+        await wait(1500)
+        const other = await browser.tabs.create({ url: m.url })
+        let text = ''
+        for (let i = 0; i < 150 && !m.until.every((x) => text.includes(x)); i++) {
+          await wait(100)
+          text = browser.extension.getViews({ type: 'tab' }).find((w) => w.location.href.includes('log/log.html'))?.document.getElementById('rows').textContent || ''
+        }
+        await browser.tabs.remove([tab.id, other.id])
+        return text
       })
       if (m.type === 'startPicker') return startPicker(m.tabId, m.mode).then(() => true, (e) => String(e))
       return handleShared(m, { url: browser.runtime.getURL('') })
@@ -456,6 +473,67 @@ try {
     const sent = ['a', 'b', 'c', 'd'].map((n) => hit('/lang-' + n)[0]?.headers['accept-language'])
     check('... and by requests of scripts, unless the page chose', sent.join('|') === 'en-US,en;q=0.9|ar|en-US,en;q=0.9|en-US,en;q=0.9', sent)
     await p.close(); await reset()
+  }
+
+  // ---- rules per site and domain, request log, rules for the page's source
+  if (plus) {
+    const rules = (text) => msg({ type: 'setHostRules', text })
+    const settle = () => sleep(mode === 'mv3' ? 700 : 100)
+    const got = () => ['gtm.js', 'doubleclick', 'cdn.example'].map((x) => hit(x).length)
+    check('a line that is no rule is refused', JSON.stringify((await rules('news.example cdn.example * block\nnonsense')).bad) === '["nonsense"]')
+    await rules('news.example cdn.example * block\nnews.example doubleclick.net * allow'); await settle()
+    p = await open('https://news.example/ads'); await sleep(300)
+    check('rules per site: blocks a domain, and allows one the lists block', got().join() === '0,1,0', got())
+    if (!ff) { // the test's way into Firefox can't ask this
+      const state = await msg({ type: 'getTabState', tabId: await ui.run('chrome.tabs.query({url: "https://news.example/ads"}).then((t) => t[0].id)') })
+      const count = (h) => { const x = state.hosts.find((y) => y.host === h); return x && [x.ok, x.blocked].join() }
+      const panel = await open(`chrome-extension://${id}/popup/popup.html?tab=${await ui.run('chrome.tabs.query({url: "https://news.example/ads"}).then((t) => t[0].id)')}`)
+      await panel.run('document.getElementById("hosts").open = true')
+      const cell = (rule) => `document.querySelector('[data-rule="${rule}"]')`
+      await until(() => panel.run(`!!${cell('* googletagmanager.com *')}`))
+      const looks = []
+      for (const rule of ['* googletagmanager.com *', '* googletagmanager.com *', 'news.example cdn.example *', 'news.example * image']) { await panel.run(`${cell(rule)}.click()`); await sleep(250); looks.push(await panel.run(`${cell(rule)}.className`)) }
+      const saved = (await msg({ type: 'getOptions' })).global.hostRules.split('\n').sort()
+      check('a click in the panel sets a rule, the next one changes it', looks.join() === 'cell block,cell noop,cell noop,cell block' && saved.join() === '* googletagmanager.com * noop,news.example * image block,news.example cdn.example * noop,news.example doubleclick.net * allow', [looks, saved])
+      await panel.close(); await rules('news.example cdn.example * block\nnews.example doubleclick.net * allow'); await settle()
+      check('the panel knows the domains of the page', count('cdn.example') === '0,1' && count('securepubads.g.doubleclick.net') === '1,0' && count('www.googletagmanager.com') === '0,1', state.hosts)
+    }
+    await p.close(); p = await open('https://other.example/ads'); check('... on that site only', got().join() === '0,0,1', got()); await p.close()
+    await rules('* * 3p-script block\nnews.example cdn.example * noop'); await settle()
+    p = await open('https://news.example/ads'); check('leaving a domain to the lists', got().join() === '0,0,1', got()); await p.close()
+    p = await open('https://other.example/ads'); check('... while scripts of others stay blocked elsewhere', got().join() === '0,0,0', got()); await p.close()
+    await rules('news.example * inline-script block'); await settle()
+    p = await open('https://news.example/source'); check("scripts inside the page don't run", await p.run('window.one === undefined && window.two === undefined')); await p.close()
+    p = await open('https://news.example/ads'); check('... its files do', hit('cdn.example').length === 1); await p.close()
+    await rules('news.example cdn.example * block'); await site('news.example', { shields: false }); await settle()
+    p = await open('https://news.example/ads'); check('no rules while Shields are down', got().join() === '1,1,1', got()); await p.close()
+    await reset(); await rules('news.example cdn.example * block'); await settle()
+
+    let text
+    if (ff) text = await msg({ type: '__log', url: 'https://news.example/ads', until: ['doubleclick', 'cdn.example * block', 'EasyList'] })
+    else {
+      const l = await open(`chrome-extension://${id}/log/log.html`)
+      p = await open('https://news.example/ads')
+      text = await until(async () => { const x = await l.run('document.getElementById("rows").textContent'); return ['doubleclick', 'cdn.example * block', 'googletagmanager.com^'].every((y) => x.includes(y)) && x }, 25000) || await l.run('document.getElementById("rows").textContent')
+      const row = `[...document.querySelectorAll('tr.entry')].find((r) => r.textContent.includes('cdn.example/lib.js'))`
+      await l.run(`${row}.click()`); await sleep(400)
+      const was = await l.run(`(async () => { const a = document.querySelectorAll('.details .decide select')[2]; const was = a?.value; if (a) { a.value = 'allow'; a.dispatchEvent(new Event('change')); await new Promise((r) => setTimeout(r, 300)) } return was ?? document.querySelector('.details')?.textContent ?? 'closed' })()`)
+      const now = (await msg({ type: 'getOptions' })).global.hostRules
+      check('a rule can be changed from the log', was === 'block' && now === 'news.example cdn.example * allow', [was, now])
+      if (process.env.SHOTS) { await l.send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 520, deviceScaleFactor: 1, mobile: false }); fs.writeFileSync(path.join(process.env.SHOTS, `log-${mode}.png`), Buffer.from((await l.send('Page.captureScreenshot', {})).data, 'base64')) }
+      await l.close(); await p.close()
+    }
+    check('the log names the rule and its list', ['doubleclick', 'cdn.example * block'].every((x) => text.includes(x)) && opts.lists.some((x) => x.enabled && text.includes(x.title)), text.slice(0, 1500))
+    await reset()
+
+    await msg({ type: 'setGlobal', patch: { customFilters: 'news.example##^script:has-text(spyOnBlocker)\nnews.example##^responseheader(refresh)' } }); await sleep(1500)
+    await until(async () => (await msg({ type: 'getOptions' })).engine.state === 'ready')
+    p = await open('https://news.example/source')
+    const source = await p.run('({ trap: window.trap || null, one: window.one, two: window.two, word: document.getElementById("w").textContent, there: !!document.getElementById("t"), comment: document.body.innerHTML.includes("<!-- <script") })')
+    if (ff) check('a script is taken out of the page before it runs, the rest stays', source.trap === null && !source.there && source.one === 1 && source.two === 2 && source.word === '\u0645\u0631' && source.comment, source)
+    else check('a rule for the source leaves the page alone in Chromium', source.trap === 'spyOnBlocker' && source.two === 2, source)
+    await p.close(); await reset()
+    if (ff) { p = await open('https://news.example/named'); check('a tracker behind a name of the site itself is found', !hit('metrics.news.example').length && hit('static.news.example').length === 1); await p.close() }
   }
 
   // ---- Google Search clean-up
@@ -775,11 +853,11 @@ try {
     for (const lang of langs) {
       await msg({ type: 'setGlobal', patch: { language: lang } })
       const text = JSON.parse(fs.readFileSync(path.join(extDir, 'ui', 'locales', `${lang}.json`), 'utf8'))
-      for (const [page, w, h, key] of [[`popup/popup.html?tab=${tid}`, 340, 1600, 'report'], ['options/options.html', 420, 5200, 'listsTitle']]) {
+      for (const [page, w, h, key] of [[`popup/popup.html?tab=${tid}`, 340, 1600, 'report'], ['options/options.html', 420, 5200, 'listsTitle'], ...(plus ? [['log/log.html', 900, 600, 'log']] : [])]) {
         const t = await open(`chrome-extension://${id}/${page}`)
         await t.send('Emulation.setScrollbarsHidden', { hidden: true })
         await t.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false })
-        const there = await until(() => t.run(`document.documentElement.lang === '${lang}' && document.querySelector('[data-i18n=${key}]')?.textContent === ${JSON.stringify(text[key])} && !!(document.getElementById('engine') || document.getElementById('engineStatus')).textContent`))
+        const there = await until(() => t.run(`document.documentElement.lang === '${lang}' && document.querySelector('[data-i18n=${key}]')?.textContent === ${JSON.stringify(text[key])} && !!(document.getElementById('engine') || document.getElementById('engineStatus') || document.body).textContent`))
         // a wide font, as some systems have
         await t.run(`document.body.style.fontFamily = 'Verdana, "DejaVu Sans", sans-serif'; 1`)
         await t.run(`for (const d of document.querySelectorAll('details')) d.open = true; document.getElementById('reportForm')?.removeAttribute('hidden')`)
@@ -814,7 +892,7 @@ try {
     const tid = await ui.run('chrome.tabs.query({url: "https://news.example/ads"}).then((t) => t[0].id)')
     const shot = async (q, w, h, name) => { await q.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile: false }); await sleep(600); fs.writeFileSync(path.join(process.env.SHOTS, name), Buffer.from((await q.send('Page.captureScreenshot', { captureBeyondViewport: true })).data, 'base64')) }
     const pop = await open(`${ff ? 'moz' : 'chrome'}-extension://${id}/popup/popup.html?tab=${tid}`)
-    if (plus) await pop.run('document.getElementById("optional").open = true')
+    if (plus) await pop.run('document.getElementById("hosts").open = true')
     await shot(pop, 340, 760, `${edition}-${mode}-popup.png`)
     const o2 = await open(`${ff ? 'moz' : 'chrome'}-extension://${id}/options/options.html`)
     await shot(o2, 900, 2100, `${edition}-${mode}-options.png`)

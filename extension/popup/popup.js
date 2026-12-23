@@ -2,6 +2,7 @@ import { t, localize, send } from '../ui/i18n.js'
 import { PLUS } from '../shared/edition.js'
 import { cleanAddress, reportUrl, canSend, sendReport, needsConsent, askConsent } from './report.js'
 import { isXHost } from '../shared/x.js'
+import { hostTable } from '../ui/hostcells.js'
 
 localize()
 const $ = (id) => document.getElementById(id)
@@ -41,6 +42,7 @@ function render () {
   for (const k of OPTIONAL) $(k).checked = s[k]
   if (!opened && OPTIONAL.some((k) => s[k])) $('optional').open = true
   opened = true
+  if (PLUS) renderHosts()
   $('forget').checked = s.forget
   $('xNote').hidden = !(isXHost(state.host) && s.shields && s.adblock !== 'off' && xAds)
   const list = $('blockedList')
@@ -59,6 +61,29 @@ function render () {
   const e = state.engine
   const label = e.mode === 'mv3' ? 'adblock-rust + DNR' : 'adblock-rust'
   $('engine').textContent = e.state === 'ready' ? `${label} · ${t('listsOn', e.lists)}` : e.state === 'error' ? t('engineError') : t('engineLoading')
+}
+
+// Only when something changed: the table must not move under the pointer
+let hostsShown = ''
+function renderHosts () {
+  const now = JSON.stringify([state.host, state.hosts, state.rules])
+  if (!$('hosts').open || now === hostsShown) return
+  hostsShown = now
+  const focus = document.activeElement?.dataset?.rule
+  $('hostRows').replaceChildren(...hostTable(state, (rules) => {
+    state.rules = rules
+    $('reloadPage').hidden = false
+    renderHosts()
+  }))
+  if (focus) $('hostRows').querySelector(`[data-rule="${CSS.escape(focus)}"]`)?.focus()
+}
+if (PLUS) {
+  $('hosts').addEventListener('toggle', renderHosts)
+  $('reloadPage').addEventListener('click', () => { chrome.tabs.reload(tab.id); $('reloadPage').hidden = true })
+  $('openLog').addEventListener('click', () => {
+    chrome.tabs.create({ url: chrome.runtime.getURL(`log/log.html?tab=${tab.id}`) })
+    if (!forcedTab) window.close()
+  })
 }
 
 async function setSite (patch) {

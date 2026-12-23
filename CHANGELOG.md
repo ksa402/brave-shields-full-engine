@@ -3,6 +3,14 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- Shields Plus: rules per domain. The panel lists the domains a page contacted, and a click blocks one, allows it, or leaves it to the lists, on this site or on all. There are also rules for kinds of requests, such as scripts from other sites. The syntax is that of uBlock Origin's "My rules", which you can paste in the settings.
+- Shields Plus: a request log that shows what was blocked, replaced or allowed, and which rule of which list did it. Nothing is recorded while it's closed.
+- Shields Plus for Firefox: trackers hiding behind a name of the site itself (CNAME) are found in Standard mode too. Before, that took Aggressive mode, as in Brave.
+- Shields Plus for Firefox: rules that take a script out of a page before it runs (`##^`), which many lists contain. `##^responseheader()` works in the MV2 package too.
+
 ## [0.9.6] - 2026-12-23
 
 ### Added

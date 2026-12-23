@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Shields</title>
+<link rel="stylesheet" href="../ui/common.css">
+<link rel="stylesheet" href="log.css">
+</head>
+<body>
+<header>
+  <h1 data-i18n="log"></h1>
+  <select id="tab"></select>
+  <input type="search" id="filter" dir="auto" data-i18n-placeholder="logFilter">
+  <label><input type="checkbox" id="blockedOnly"> <span data-i18n="logBlocked"></span></label>
+  <label><input type="checkbox" id="pause"> <span data-i18n="logPause"></span></label>
+  <button class="btn" id="reload" data-i18n="reloadPage" hidden></button>
+  <button class="btn" id="clear" data-i18n="logClear"></button>
+</header>
+<table>
+  <tbody id="rows"></tbody>
+</table>
+<p id="empty" class="muted" data-i18n="logEmpty"></p>
+<script type="module" src="log.js"></script>
+</body>
+</html>

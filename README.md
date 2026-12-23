@@ -116,6 +116,8 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Lists and rules updated every 24 hours, or every 1, 6 or 12 | ✅ | ✅ |
 | Report a site that breaks or shows ads, right from the panel and without an account | ✅ | ✅ |
 | Get told about new versions, with a link to the download | ✅ | ✅ |
+| Rules per domain, for one site or for all: block, allow, or leave to the lists | — | ⚪ |
+| Request log: what was blocked, by which rule of which list | — | ✅ |
 | Remove an element until the next reload | — | ✅ |
 | Back up, restore and reset settings | — | ✅ |
 
@@ -211,9 +213,10 @@ uBlock Origin is the more mature blocker, and much of what this project blocks c
 | Twitch video ads | ✅ Built in | By adding the TwitchAdSolutions script yourself |
 | Google Search: AI answers, "People also ask", AI Mode tab | ✅ A switch for each, in any language | An optional list for AI features |
 | Regular Chrome | ✅ MV3 package, lists updated daily | ❌ Removed from the Chrome Web Store in August 2026. [uBO Lite](https://github.com/uBlockOrigin/uBOL-home) replaces it there: very light, with built-in lists that update with the extension |
-| Live request log, for finding which rule did what | ❌ | ✅ |
-| Dynamic filtering, per site and per domain | Only switches for third-party scripts, frames and fonts | ✅ Full matrix |
-| Trackers hidden behind a site's own address (CNAME), filtering HTML before it loads | ❌ | ✅ In Firefox |
+| Live request log, for finding which rule did what | ✅ Requests, popups and page filtering, with the rule and its list. It doesn't list hidden elements | ✅ More complete: hidden elements and scriptlets too |
+| Dynamic filtering, per site and per domain | ✅ The same rules and ranking, in Chrome too, in a simpler table. You can paste your "My rules" | ✅ Full matrix |
+| Trackers hidden behind a site's own address (CNAME) | ✅ In Firefox | ✅ In Firefox |
+| Filtering HTML before it loads | ✅ In Firefox, for scripts, styles and `meta`/`link` tags | ✅ In Firefox, for any element |
 | Track record | New, one maintainer | Over ten years, a large community, quick filter fixes |
 
 <details>
@@ -250,6 +253,8 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 - **Stand-ins.** Some lists answer a blocked request with a harmless file. For requests made by scripts (`fetch`, XHR), strict sites and Firefox can refuse it, and the page sees a failed request instead.
 - **Timing.** Brave injects its protections from inside the browser. An extension sends them when a page starts loading, so a very early page script can occasionally run first. Fingerprint protection doesn't wait for that: it's there from the start. In MV3 that's more likely right after the browser wakes the extension.
 - **Firefox** has no per-site cookie exceptions for extensions. Cross-site cookies are kept in a separate jar per site instead of being blocked, and "Disabled" for one site has no effect.
+- **Rules per domain, in Chrome's MV3 package.** Chrome's rules go by the frame a request comes from, not by the tab: a rule for one site doesn't reach into frames of other sites on its pages. Up to 600 of Chrome's rules are used for this, more than anyone should need.
+- **The request log in Chrome's MV3 package** knows for sure what was blocked, but Chrome doesn't tell which rule did it. The log finds the rule by asking the engine the same question, which can differ in rare cases.
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
@@ -281,7 +286,7 @@ node tools/test/e2e.mjs firefox "<path to Firefox>" brave
 ## Credits
 
 - **[Brave Software](https://brave.com/)**: the engine, the design and logic of Shields, the list catalog and the data files. [adblock-rust](https://github.com/brave/adblock-rust), [brave-core](https://github.com/brave/brave-core), [adblock-lists](https://github.com/brave/adblock-lists), [adblock-resources](https://github.com/brave/adblock-resources).
-- **[uBlock Origin](https://github.com/gorhill/uBlock)** and **[uAssets](https://github.com/uBlockOrigin/uAssets)**: most scriptlets and stand-in resources, many filters, and the ideas behind `$popup` handling and the third-party switches.
+- **[uBlock Origin](https://github.com/gorhill/uBlock)** and **[uAssets](https://github.com/uBlockOrigin/uAssets)**: most scriptlets and stand-in resources, many filters, and the ideas behind `$popup` handling, the third-party switches, the rules per domain, the request log and filtering a page's source. The code for those is our own.
 - **[EasyList](https://easylist.to/)**, **Fanboy**, **[AdGuard](https://github.com/AdguardTeam/AdguardFilters)**, **[malware-filter](https://gitlab.com/malware-filter)**, **[Peter Lowe](https://pgl.yoyo.org/adservers/)** and every regional list maintainer.
 - **[TwitchAdSolutions](https://github.com/ryanbr/TwitchAdSolutions)**, originally by [pixeltris](https://github.com/pixeltris/TwitchAdSolutions): the Twitch script.
 - **[gasanache/brave-shields-extension](https://github.com/gasanache/brave-shields-extension)**: an earlier MV3 take on the idea.

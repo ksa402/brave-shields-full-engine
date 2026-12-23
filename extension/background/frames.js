@@ -27,7 +27,7 @@ export function shownUrl (url) {
   return isWeb(url) ? url : ''
 }
 
-export const newStats = () => ({ ads: 0, popups: 0, scripts: 0, fingerprinting: 0, httpsUpgrades: 0, redirects: 0 })
+export const newStats = () => ({ ads: 0, popups: 0, scripts: 0, fingerprinting: 0, httpsUpgrades: 0, redirects: 0, hosts: Object.create(null) }) // hosts: see countHost()
 
 // tabId -> { url, host, site, stats, blocked: the page it shows; next: the one asked for }
 export class Tabs extends Map {
@@ -63,6 +63,11 @@ export class Tabs extends Map {
     const t = d.tabId >= 0 ? this.get(d.tabId) : null
     if (t?.next && d.frameId === 0 && isWeb(d.initiator) && d.initiator === originOf(t.next.url) && d.initiator !== originOf(t.url)) return t.next.url
     return t?.url || (isWeb(d.initiator) ? d.initiator + '/' : '')
+  }
+
+  statsFor (tabId, top) {
+    const t = this.state(tabId)
+    return t.next && t.next.url === top ? t.next.stats : t.stats
   }
 
   // Normal, private or container: see tokens.js

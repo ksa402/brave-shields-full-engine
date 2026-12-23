@@ -85,6 +85,18 @@
         <div class="row"><span data-i18n="fonts"></span><label class="switch"><input type="checkbox" id="fonts"><span></span></label></div>
       </div>
     </details>
+    <details id="hosts" data-plus>
+      <summary data-i18n="hosts"></summary>
+      <p class="muted" data-i18n="hostsHint"></p>
+      <table>
+        <thead><tr><th></th><th></th><th data-i18n="everywhere"></th><th data-i18n="here"></th></tr></thead>
+        <tbody id="hostRows"></tbody>
+      </table>
+      <div class="tools">
+        <button class="btn" id="openLog" data-i18n="log"></button>
+        <button class="btn primary" id="reloadPage" data-i18n="reloadPage" hidden></button>
+      </div>
+    </details>
   </section>
   <p id="notWeb" class="muted pad" data-i18n="notWeb" hidden></p>
 

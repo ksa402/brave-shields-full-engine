@@ -36,10 +36,12 @@ pub struct EngineBuilder {
 
 #[wasm_bindgen]
 impl EngineBuilder {
+    /// `debug` keeps the text of every rule, so results can name the one that
+    /// matched. It takes a lot more memory: only the request log uses it.
     #[wasm_bindgen(constructor)]
-    pub fn new() -> EngineBuilder {
+    pub fn new(debug: Option<bool>) -> EngineBuilder {
         EngineBuilder {
-            set: FilterSet::new(false),
+            set: FilterSet::new(debug.unwrap_or(false)),
         }
     }
 
@@ -64,7 +66,7 @@ impl EngineBuilder {
 
 impl Default for EngineBuilder {
     fn default() -> Self {
-        Self::new()
+        Self::new(None)
     }
 }
 
@@ -76,6 +78,7 @@ struct NetResult {
     redirect: Option<String>,
     rewritten_url: Option<String>,
     filter: Option<String>,
+    exception: Option<String>,
 }
 
 fn same_domain_or_host(a: &str, b: &str) -> bool {
@@ -128,7 +131,8 @@ fn check(
         important: r.important,
         redirect: r.redirect,
         rewritten_url: r.rewritten_url,
-        filter: r.filter.map(|f| format!("{f:?}")),
+        filter: r.filter.and_then(|f| f.raw_line),
+        exception: r.exception.and_then(|f| f.raw_line),
     }
 }
 
@@ -247,6 +251,7 @@ impl Shields {
             // first-party request in standard mode: only keep the exception
             fp = NetResult {
                 has_exception: fp.has_exception,
+                exception: fp.exception,
                 ..Default::default()
             };
         }
@@ -266,6 +271,9 @@ impl Shields {
         r.important |= fp.important;
         if r.filter.is_none() {
             r.filter = fp.filter;
+        }
+        if r.exception.is_none() {
+            r.exception = fp.exception;
         }
         if r.redirect.is_none() {
             r.redirect = fp.redirect;

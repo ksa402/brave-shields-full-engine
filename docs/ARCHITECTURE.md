@@ -73,6 +73,12 @@ Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `s
 
 `vendor/twitch-ad-solutions/vaft-ublock-origin.js` (MIT), unchanged, only on `twitch.tv`. MV3 registers it as a page-world content script; the others inject it with the other page scripts. Display ads around the player are hidden with CSS (`shared/twitch.js`).
 
+## Rules per domain, request log, page source (Plus)
+
+- **Rules per domain:** `shared/hostrules.js` reads and ranks them as uBlock Origin does. In MV2 `checkRequest()` asks it before the engine. In MV3 `hostConditions()` in `mv3/background/dnr.js` turns them into rules that never overlap, because "leave to the lists" can't cancel another rule in Chrome. A unit test compares both on random rules.
+- **Request log:** `background/log.js` only passes entries to an open `log/log.html`, and keeps none. That page finds the rule's text with a debug engine of its own, whose memory is free again when it closes.
+- **Page source:** `background/htmlfilter.js`. The page is parsed only to find what a rule means. Then those bytes are cut out and the rest is passed on unchanged, never written anew.
+
 ## Updates
 
 `background/updates.js` asks GitHub for the latest release once a day. If its API refuses (60 questions an hour per network), the address of the releases page gives the version instead. The panel links to the release on GitHub, and the settings page to the right file. The user installs it. Until 0.9.3 `shared/updater.js` could also do that through the File System Access API, but Microsoft Defender removed files while the browser was writing them.

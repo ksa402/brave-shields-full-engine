@@ -10,6 +10,7 @@ import init, { EngineBuilder, Shields, registrable_domain as wasmDomain, same_si
 import { settings, listsDue } from './settings.js'
 import { PopupFilters, withoutSlowRules } from './popups.js'
 import { PLUS } from '../shared/edition.js'
+import { htmlLines, HtmlRules } from './htmlfilter.js'
 import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
 
 // Lists that only make sense in Brave for iOS
@@ -109,18 +110,23 @@ class EngineManager {
     this.status = { state: 'loading', mode: this.mode, builtAt: 0, lists: 0, error: null, missing: [] }
     this.listeners = []
     this.popupFilters = new PopupFilters()
+    this.htmlRules = new HtmlRules()
     this.queue = Promise.resolve()
   }
 
   etld1 (url) { return this.wasmLoaded ? wasmDomain(url) : '' }
   sameSite (a, b) { return this.wasmLoaded ? wasmSameSite(a, b) : false }
 
-  async init () {
+  async prepare () {
     await init({ module_or_path: chrome.runtime.getURL('engine/shields_engine_bg.wasm') })
     this.wasmLoaded = true
     // lists that were enabled in the Brave install the data was imported from
     try { this.braveEnabled = new Set(JSON.parse(await fetchText('data/lists/index.json'))) } catch { this.braveEnabled = new Set() }
     await this.loadCatalog()
+  }
+
+  async init () {
+    await this.prepare()
     await this.load()
   }
 
@@ -200,6 +206,8 @@ class EngineManager {
     const builder = new EngineBuilder()
     const missing = []
     let popup = ''
+    let html = ''
+    const wantsHtml = PLUS && this.mode === 'mv2'
     const texts = await Promise.all(lists.map((e) => this.listText(e).catch((err) => {
       console.warn('list unavailable:', e.title, err.message)
       missing.push(e.title)
@@ -209,10 +217,11 @@ class EngineManager {
       if (text === null) return
       builder.add_list(text, lists[i].permission_mask || 0)
       const lines = popupLines(text)
+      if (wantsHtml) html += htmlLines(text)
       popup += ['brave', 'regional'].includes(lists[i].group) ? lines : withoutSlowRules(lines) + '\n'
     })
-    if (custom.trim()) { builder.add_list(custom, 0); popup += withoutSlowRules(popupLines(custom)) + '\n' }
-    const built = { key, dat: builder.build(), popup }
+    if (custom.trim()) { builder.add_list(custom, 0); popup += withoutSlowRules(popupLines(custom)) + '\n'; if (wantsHtml) html += htmlLines(custom) }
+    const built = { key, dat: builder.build(), popup, html }
     // don't cache an engine with holes: the next load retries the missing lists
     if (!missing.length) await kvSet('engine:' + name, built)
     return { ...built, missing }
@@ -237,6 +246,7 @@ class EngineManager {
       shields.use_resources(this.resourcesJson)
       const pf = new PopupFilters()
       pf.addList(d.popup + a.popup)
+      this.htmlRules = new HtmlRules((d.html || '') + (a.html || ''))
       const old = this.shields
       this.popupFilters = pf
       this.shields = shields
@@ -249,6 +259,36 @@ class EngineManager {
       this.status = { ...this.status, state: this.ready ? 'ready' : 'error', error: String(e) }
     }
     this.emit()
+  }
+
+  // For the request log, in the log's own page: engines that remember the text of every
+  // rule, to name the one that decided. They take much memory, which is free again when
+  // that page closes. Returns (url, type, source, aggressive) => { rule, list, exception }
+  async explainer () {
+    await this.prepare()
+    const parts = [new EngineBuilder(true), new EngineBuilder(true)]
+    const texts = []
+    await Promise.all(this.enabledLists().map(async (e) => {
+      const text = await this.listText(e).catch(() => null)
+      if (text === null) return
+      parts[e.first_party_protections ? 0 : 1].add_list(text, e.permission_mask || 0)
+      texts.push([e.title, text])
+    }))
+    texts.unshift([null, settings.global.customFilters])
+    parts[1].add_list(settings.global.customFilters, 0)
+    const shields = new Shields(...parts)
+    const known = new Map()
+    const listOf = (rule) => {
+      if (!known.has(rule)) known.set(rule, texts.find(([, text]) => { for (let i = -1; (i = text.indexOf(rule, i + 1)) >= 0;) if ((!i || text[i - 1] === '\n') && /^\s*(\n|$)/.test(text.slice(i + rule.length, i + rule.length + 3))) return true; return false }))
+      const found = known.get(rule)
+      return found && { title: found[0], own: found[0] === null }
+    }
+    return (...ask) => {
+      const [url, type, source, aggressive] = ask
+      const r = JSON.parse(shields.should_start_request(url, type, source, 'GET', aggressive))
+      const rule = r.has_exception && !r.important ? r.exception : r.filter
+      return rule ? { rule, list: listOf(rule), exception: rule === r.exception } : null
+    }
   }
 
   // Brave's rule files. Returns how many changed.

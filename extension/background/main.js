@@ -36,6 +36,10 @@ import { xCss, xResources } from '../shared/x.js'
 import { Challenges, CHALLENGE_CONFIG, isChallengeHost } from '../shared/challenge.js'
 import { LANGUAGE_HOSTS, setByPage } from '../shared/language.js'
 import { Uncloaker } from './cname.js'
+import { PLUS } from '../shared/edition.js'
+import { log } from './log.js'
+import { ownRule, countHost, hostList } from './ownrules.js'
+import { filterPage } from './htmlfilter.js'
 
 // ---------------------------------------------------------------- state ---
 const upgraded = new Map() //        tabId -> { id: requestId, httpUrl, httpsUrl, mode }
@@ -98,6 +102,7 @@ const popups = new PopupBlocker({
   },
   onBlocked (tabId, url, reason) {
     record(tabId, 'popups', url)
+    log.add({ tab: tabId, type: 'popup', url, top: tabs.get(tabId)?.url, did: 'block' })
     console.log(`popup blocked (${reason}):`, url)
   }
 })
@@ -170,13 +175,31 @@ function onBeforeRequest (d) {
     if (/^http:/.test(d.url)) return { cancel: true }
     if (d.tabId < 0) return
   }
-  if (d.type === 'main_frame') return onMainFrame(d)
+  if (d.type === 'main_frame') {
+    const verdict = onMainFrame(d)
+    if (log.on) note(d, d.url, verdict)
+    return verdict
+  }
 
   const top = topUrlFor(d)
   const s = settings.forHost(hostOf(top))
-  if (!s.shields) return
+  if (!s.shields) { if (log.on) note(d, top); return }
   const verdict = engine.ready ? checkRequest(d, top, s) : undefined
-  return verdict instanceof Promise ? verdict.then((v) => v || withoutTrackingParams(d)) : verdict || withoutTrackingParams(d)
+  const done = (v) => {
+    const out = v || withoutTrackingParams(d)
+    if (PLUS) note(d, top, out)
+    return out
+  }
+  return verdict instanceof Promise ? verdict.then(done) : done(verdict)
+}
+
+// Plus: what became of a request, for the panel's list of hosts and the request log
+function note (d, top, out) {
+  const did = out?.cancel ? 'block' : d.why?.standIn ? 'replace' : out?.redirectUrl ? 'redirect' : 'allow'
+  if (d.type !== 'main_frame' && d.tabId >= 0) countHost(tabs.statsFor(d.tabId, top).hosts, hostOf(d.url), did === 'block' || did === 'replace')
+  if (!log.on) return
+  const { by, ask, cname } = d.why || {}
+  log.add({ tab: d.tabId, type: d.type, method: d.method, url: d.url, top, did, by, ask, cname, to: did === 'redirect' ? out.redirectUrl : undefined })
 }
 
 function withoutTrackingParams (d) {
@@ -189,12 +212,17 @@ function withoutTrackingParams (d) {
 // only, when DNS has to be asked first.
 function checkRequest (d, top, s) {
   if (d.type === 'csp_report' && settings.global.cspReports) return { cancel: true }
-  if ((d.type === 'font' && s.fonts) ||
-      (((d.type === 'script' && s.scripts3p) || (d.type === 'sub_frame' && s.frames3p)) && top && !sameSite(d.url, top))) {
+  const own = (url) => {
+    const rule = PLUS && ownRule({ s, rules: settings.hostRules, url, type: d.type, top, third: !top || !sameSite(url, top) })
+    if (rule) d.why = { by: rule.by }
+    return rule?.action
+  }
+  const mine = own(d.url)
+  if (mine === 'block') {
     record(d.tabId, 'ads', d.url)
     return { cancel: true }
   }
-  if (s.adblock === 'off') return
+  if (mine === 'allow' || s.adblock === 'off') return
 
   const type = REQUEST_TYPES[d.type] || 'other'
   const source = d.initiator && d.initiator !== 'null' ? d.initiator + '/' : top
@@ -205,16 +233,34 @@ function checkRequest (d, top, s) {
   const block = (r) => {
     record(d.tabId, 'ads', d.url)
     // Like Brave, serve the neutered resource (mock_data_url) instead of failing
-    if (r.redirect && d.type !== 'sub_frame' && d.type !== 'main_frame') return { redirectUrl: standIns.address(r.redirect, d.type) }
+    d.why = { ...d.why, standIn: !!r.redirect && d.type !== 'sub_frame' }
+    if (d.why.standIn) return { redirectUrl: standIns.address(r.redirect, d.type) }
     return { cancel: true }
   }
+  if (log.on) d.why = { by: d.why?.by, ask: [d.url, type, source, aggressive] }
   const r = ask(d.url)
   if (r.important || (r.matched && !r.has_exception)) return block(r)
   if (r.rewritten_url && r.rewritten_url !== d.url) return { redirectUrl: r.rewritten_url }
-  if (r.has_exception || !uncloaker.usable(d) || (s.adblock !== 'aggressive' && sameSite(d.url, source))) return
+  if (r.has_exception || !uncloaker.usable(d)) return
+  // Brave's Standard mode doesn't look behind names of the site itself, which is where
+  // trackers hide best. Plus does, except for the page's own address, like uBlock Origin.
+  const ownName = s.adblock !== 'aggressive' && sameSite(d.url, source)
+  if (ownName && (!PLUS || hostOf(d.url) === hostOf(top))) return
   return uncloaker.realUrl(d.url).then((real) => {
-    const hidden = real && ask(real)
-    if (hidden && (hidden.important || (hidden.matched && !hidden.has_exception))) return block(hidden)
+    if (!real || (ownName && sameSite(real, source))) return
+    const cname = hostOf(real)
+    const before = d.why
+    const mine = PLUS && settings.hostRules.forDomain(hostOf(top), cname)
+    if (mine?.action === 'block') {
+      d.why = { by: mine.rule, cname }
+      record(d.tabId, 'ads', d.url)
+      return { cancel: true }
+    }
+    if (mine?.action === 'allow') return
+    const hidden = ask(real)
+    d.why = { ...before, cname, ...(before?.ask ? { ask: [real, ...before.ask.slice(1)] } : {}) }
+    if (hidden.important || (hidden.matched && !hidden.has_exception)) return block(hidden)
+    d.why = before && { ...before, cname }
   })
 }
 
@@ -269,6 +315,7 @@ chrome.webRequest.onBeforeSendHeaders.addListener((d) => {
 }, { urls: ['<all_urls>'] }, ['blocking', 'requestHeaders', 'extraHeaders'])
 
 // ---------------------------------------- response headers: $csp rules, nonce for our page scripts
+const INLINE_OFF = "script-src * blob: data: 'unsafe-eval'" // every script but those
 chrome.webRequest.onHeadersReceived.addListener((d) => {
   if (!/^https?:/.test(d.url)) return
   const top = d.type === 'main_frame' ? d.url : topUrlFor(d)
@@ -285,6 +332,20 @@ chrome.webRequest.onHeadersReceived.addListener((d) => {
     const source = d.type === 'main_frame' ? d.url : top
     const csp = safeCsp(engine.shields.csp_directives(d.url, REQUEST_TYPES[d.type], source))
     if (csp) { headers.push({ name: 'Content-Security-Policy', value: csp }); changed = true }
+    const html = PLUS && engine.htmlRules.for(hostOf(d.url), etld1(d.url))
+    if (html) {
+      const told = (rule) => log.add({ tab: d.tabId, type: 'html', url: d.url, top, did: 'block', by: '##^' + rule })
+      const left = headers.filter((h) => !html.headers.includes(h.name.toLowerCase()))
+      if (left.length < headers.length) { headers = left; changed = true; html.headers.forEach((h) => told(`responseheader(${h})`)) }
+      if (html.selectors.length) filterPage(d, headers, html.selectors, told)
+    }
+  }
+  // Rules per site: scripts written into the page itself. Ours get a nonce below.
+  const inline = PLUS && settings.hostRules.verdict({ from: hostOf(top), to: hostOf(d.url), type: 'inline-script' })
+  if (inline?.action === 'block') {
+    headers.push({ name: 'Content-Security-Policy', value: INLINE_OFF })
+    changed = true
+    log.add({ tab: d.tabId, type: 'inline-script', url: d.url, top, did: 'block', by: inline.rule })
   }
   // Strict CSPs block inline scripts, including our scriptlets and farbling
   const frame = `${d.tabId}:${d.frameId}`
@@ -453,7 +514,8 @@ function tabReport (tabId, tab) {
   const host = hostOf(url)
   const t = tabs.get(tabId)
   const { stats, blocked } = t && t.host === host ? t : { stats: newStats(), blocked: [] }
-  return { url, host, site: url && etld1(url), stats, blocked: blocked.slice(-200), settings: { ...settings.forHost(host), forget: forget.has(url) }, engine: engine.status }
+  const plus = PLUS ? { hosts: hostList(stats.hosts, etld1), rules: settings.global.hostRules } : {}
+  return { ...plus, url, host, site: url && etld1(url), stats, blocked: blocked.slice(-200), settings: { ...settings.forHost(host), forget: forget.has(url) }, engine: engine.status }
 }
 
 // ---------------------------------------- messages
@@ -520,6 +582,7 @@ let loaded
 const ready = new Promise((resolve) => { loaded = resolve })
 forget.listen(etld1, () => ready)
 standIns.listen()
+if (PLUS) log.listen()
 
 ;(async () => {
   await settings.load()

@@ -4,6 +4,8 @@ import { settings, SITE_DEFAULTS, GLOBAL_DEFAULTS } from './settings.js'
 import { validSubscriptionUrl } from './lists.js'
 import { checkForUpdate, updateState } from './updates.js'
 import { forget } from './forget.js'
+import { PLUS } from '../shared/edition.js'
+import { HostRules } from '../shared/hostrules.js'
 
 // Web pages run our content scripts; a compromised one must not be able to
 // change settings. Only these messages are accepted from content scripts.
@@ -27,7 +29,23 @@ async function addCustomFilter (line) {
   await settings.setGlobal({ customFilters: (cur.trimEnd() ? cur.trimEnd() + '\n' : '') + line + '\n' })
 }
 
+// Rules per site and domain. One: { from, to, kind, action or null }. All: { text }
+const hostRuleHandlers = {
+  setHostRule: async (m) => {
+    const rules = new HostRules(settings.global.hostRules)
+    const ok = rules.set(m.from, m.to, m.kind, m.action)
+    if (ok) await settings.setGlobal({ hostRules: rules.toString() })
+    return { ok, rules: settings.global.hostRules }
+  },
+  setHostRules: async (m) => {
+    const rules = new HostRules(m.text)
+    if (!rules.bad.length) await settings.setGlobal({ hostRules: rules.toString() })
+    return { bad: rules.bad }
+  }
+}
+
 const handlers = {
+  ...(PLUS ? hostRuleHandlers : {}),
   setSite: async (m) => { await settings.setSite(m.host, known(m.patch, SITE_DEFAULTS)); return settings.forHost(m.host) },
   setDefaults: async (m) => { await settings.setDefaults(known(m.patch, SITE_DEFAULTS)); return true },
   setForget: (m) => forget.set(m.site, m.on),

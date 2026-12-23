@@ -31,6 +31,7 @@ async function load () {
   }
   for (const el of document.querySelectorAll('[data-global]')) el.checked = !!opts.global[el.dataset.global]
   if (document.activeElement !== $('custom')) $('custom').value = opts.global.customFilters
+  if (PLUS && document.activeElement !== $('hostRules')) $('hostRules').value = opts.global.hostRules
   renderLists()
   renderSites()
 }
@@ -169,6 +170,11 @@ $('addListForm').addEventListener('submit', async (ev) => {
   load()
 })
 if (PLUS) {
+  $('saveHostRules').addEventListener('click', async () => {
+    const { bad } = await send({ type: 'setHostRules', text: $('hostRules').value })
+    $('hostRulesResult').textContent = bad.length ? t('hostRulesBad', bad.slice(0, 3).join(' · ')) : t('saved')
+    if (!bad.length) setTimeout(() => { $('hostRulesResult').textContent = ''; load() }, 1500)
+  })
   $('exportBtn').addEventListener('click', async () => {
     const data = await send({ type: 'exportSettings' })
     const a = document.createElement('a')

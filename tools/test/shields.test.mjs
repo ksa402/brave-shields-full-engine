@@ -180,7 +180,7 @@ ok('copy clean link')
     }
   }
   // every text the pages and scripts ask for exists, and none is left over
-  const code = ['popup', 'options', 'pages', 'background', 'ui', 'content'].flatMap((d) => fs.readdirSync(path.join(root, 'extension', d)).filter((f) => /\.(js|html)$/.test(f)).map((f) => fs.readFileSync(path.join(root, 'extension', d, f), 'utf8'))).join('\n')
+  const code = ['popup', 'options', 'log', 'pages', 'background', 'ui', 'content'].flatMap((d) => fs.readdirSync(path.join(root, 'extension', d)).filter((f) => /\.(js|html)$/.test(f)).map((f) => fs.readFileSync(path.join(root, 'extension', d, f), 'utf8'))).join('\n')
   for (const [, k] of code.matchAll(/(?:data-i18n(?:-placeholder)?="|\bt\(')(\w+)/g)) assert.ok(en[k], `no text for ${k}`)
   for (const k of Object.keys(en)) assert.ok(new RegExp(`['".]${k}\\b`).test(code) || /^desc/.test(k), `unused text ${k}`)
   for (const [asked, browser, want] of [['auto', 'ar-SA', 'ar'], ['auto', 'pt-PT', 'pt-BR'], ['auto', 'zh-HK', 'zh-TW'], ['auto', 'zh', 'zh-CN'], ['auto', 'no', 'nb'], ['auto', 'sw', 'en'], ['ja', 'ar', 'ja'], ['constructor', 'de-AT', 'de'], [undefined, '', 'en']]) assert.equal(pickLang(asked, browser), want)
@@ -566,6 +566,73 @@ ok('scriptlets packaged for Chrome')
   assert.ok(params.every((r) => r.action.type === 'redirect'))
   assert.deepEqual(params.map((r) => [r.condition.urlFilter, r.condition.excludedRequestDomains.join()]).sort(), [['^fbclid=', 'a.com,b.com'], ['^gclid=', 'b.com']])
   ok('exceptions for stand-ins and parameters do only that')
+}
+
+{
+  const { HostRules } = await imp('shared/hostrules.js')
+  const { hostConditions } = await imp('background/dnr.js')
+  const { ownRule, countHost } = await imp('background/ownrules.js')
+  const rules = new HostRules('# mine\n* * 3p-script block\nnews.com * 3p-script noop\n* cdn.net * block\nnews.com cdn.net * noop\nnews.com img.cdn.net * allow\nno-csp-reports: * true\nnews.com cdn.net script block\nbad line\n* * inline-script block # note')
+  assert.deepEqual(rules.bad, ['news.com cdn.net script block', 'bad line'])
+  const say = (from, to, type, third) => rules.verdict({ from, to, type, third })?.action
+  assert.deepEqual([say('a.com', 'x.net', 'script', true), say('www.news.com', 'x.net', 'script', true), say('a.com', 'x.cdn.net', 'image', true), say('news.com', 'cdn.net', 'image', true), say('www.news.com', 'a.img.cdn.net', 'image', true), say('a.com', 'a.com', 'script', false), say('a.com', 'a.com', 'inline-script', false), say('a.com', 'notcdn.net', 'image', true)],
+    ['block', 'noop', 'block', 'noop', 'allow', undefined, 'block', undefined])
+  assert.equal(new HostRules(rules.toString()).toString(), rules.toString())
+  for (const x of [['a b', '*', '*', 'block'], ['a.com/x', '*', '*', 'block'], ['*', 'b.com', 'image', 'block'], ['*', '*', '*', 'nope']]) assert.equal(rules.set(...x), false)
+  assert.equal(new HostRules('* 10.0.0.1 * block').verdict({ from: 'a.com', to: '20.0.0.1', type: 'image', third: true }), null)
+  ok('rules per site and domain rank as in uBlock Origin')
+
+  // Chrome's rules have to come to the same decision as the ones above, for any mix
+  let seed = 7
+  const rnd = (n) => (seed = (seed * 48271) % 2147483647) % n
+  const one = (l) => l[rnd(l.length)]
+  const HOSTS = ['news.com', 'www.news.com', 'a.org', 'cdn.net', 'img.cdn.net', 'x.img.cdn.net', 'other.io']
+  const inside = (h, l) => l.some((d) => h === d || h.endsWith('.' + d))
+  const base = (h) => h.split('.').slice(-2).join('.')
+  const defaults = { shields: true }
+  let compared = 0
+  for (let round = 0; round < 400; round++) {
+    const mix = new HostRules()
+    for (let i = rnd(9) + 1; i > 0; i--) rnd(2) ? mix.set(one(['*', ...HOSTS]), one(HOSTS), '*', one(['block', 'allow', 'noop'])) : mix.set(one(['*', ...HOSTS]), '*', one(['*', '3p', 'image', '1p-script', '3p-script', '3p-frame']), one(['block', 'allow', 'noop']))
+    const sites = rnd(2) ? { [one(HOSTS)]: { scripts3p: !!rnd(2), fonts: !!rnd(2) }, 'plain.org': { adblock: 'off' } } : {}
+    const forHost = (h) => { const k = Object.keys(sites).filter((x) => inside(h, [x]) && 'fonts' in sites[x]).sort((x, y) => y.length - x.length)[0]; return { ...defaults, frames3p: round % 3 === 0, ...sites[k] } }
+    const made = hostConditions({ hostRules: mix, sites, defaults: { ...defaults, frames3p: round % 3 === 0 }, forHost })
+    for (const from of HOSTS) for (const to of HOSTS) for (const type of ['image', 'script', 'sub_frame', 'font', 'xmlhttprequest']) {
+      const third = base(from) !== base(to)
+      const want = ownRule({ s: forHost(from), rules: mix, url: `https://${to}/`, type, top: `https://${from}/`, third })?.action
+      const fits = made.filter(({ action, condition: c }) => action !== 'inline' && c.resourceTypes.includes(type) && (!c.initiatorDomains || inside(from, c.initiatorDomains)) && !inside(from, c.excludedInitiatorDomains || []) && (!c.requestDomains || inside(to, c.requestDomains)) && !inside(to, c.excludedRequestDomains || []) && (!c.domainType || (c.domainType === 'thirdParty') === third)).map((r) => r.action)
+      assert.deepEqual([...new Set(fits)], !want || want === 'noop' ? [] : [want], `${from} ${to} ${type}\n${mix}\n${JSON.stringify(sites)}`)
+      compared++
+    }
+  }
+  ok(`Chrome's rules decide the same (${compared} requests)`)
+
+  const hosts = Object.create(null)
+  for (let i = 0; i < 500; i++) countHost(hosts, `h${i}.com`, i % 2)
+  countHost(hosts, 'h1.com', false); countHost(hosts, '__proto__', false)
+  assert.deepEqual([Object.keys(hosts).length, hosts['h1.com']], [300, [1, 1]])
+  await settings.importData({ app: 'brave-shields-full-engine', format: 1, global: { hostRules: 'a.com b.com * block\nnonsense' } })
+  assert.equal(settings.global.hostRules, 'a.com b.com * block')
+  assert.equal(settings.hostRules.size, 1)
+  await settings.importData({ app: 'brave-shields-full-engine', format: 1, global: { hostRules: { a: 1 } } })
+  assert.equal(settings.hostRules.size, 0)
+  ok('rules per site come back from a backup, and only rules do')
+}
+{
+  const { HtmlRules, htmlLines, parseSelector } = await imp('background/htmlfilter.js')
+  const html = new HtmlRules(htmlLines('! c\nnews.com,~blog.news.com##^script:has-text(ads)\nshop.*##^script:has-text(/a(b|c)/i)\nnews.com##^responseheader(refresh)\nnews.com##^responseheader(content-security-policy)\nold.com##^script\nold.com#@#^script\n##^script\nnews.com##.x\n'))
+  const got = (h, d) => { const r = html.for(h, d); return r && [r.headers, r.selectors.map((s) => s.text)] }
+  assert.deepEqual(got('www.news.com', 'news.com'), [['refresh'], ['script:has-text(ads)']])
+  assert.deepEqual(got('blog.news.com', 'news.com'), [['refresh'], []])
+  assert.deepEqual(got('www.shop.co.uk', 'shop.co.uk'), [[], ['script:has-text(/a(b|c)/i)']])
+  assert.deepEqual([got('old.com', 'old.com'), got('else.com', 'else.com'), got('myshop.com', 'myshop.com')], [null, null, null])
+  const shape = (s) => parseSelector(s)?.map((x) => x.css ?? x.op) ?? null
+  assert.deepEqual(shape('div:has(> a[href="x:has-text(y)"]) script:has-text(/\\)x/):upward(2) > style'), ['div:has(> a[href="x:has-text(y)"]) script', 'has-text', 'upward', ' > style'])
+  for (const s of ['script:has-text(/(a+)+$/)', 'script:has-text(a', 'script:has-text(/[/)', 'script:has-text(a), style']) assert.equal(shape(s), null, s)
+  let all = 0; let bad = 0
+  for (const f of fs.readdirSync(path.join(root, 'extension/data/lists'))) for (const line of htmlLines(fs.readFileSync(path.join(root, 'extension/data/lists', f), 'utf8')).split('\n').filter((l) => l && !l.includes('responseheader('))) { all++; if (!parseSelector(line.split('#^')[1])) { bad++; console.log('   not understood:', line.slice(0, 160)) } }
+  assert.ok(all > 50 && bad / all < 0.1, `${bad} of ${all}`)
+  ok(`rules for the page's source: ${all - bad} of ${all} in the lists are understood`)
 }
 
 console.log(`\n${n} Shields tests passed`)

@@ -561,7 +561,7 @@ const dist = (name) => path.join(root, 'dist', name)
 const copyFresh = (from, to) => { fs.rmSync(to, { recursive: true, force: true }); fs.cpSync(from, to, { recursive: true }) }
 function plainEdition (dir) {
   fs.writeFileSync(path.join(dir, 'shared', 'edition.js'), "// Plain edition: only what Brave Shields itself does\nexport const PLUS = false\n")
-  fs.rmSync(path.join(dir, 'twitch'), { recursive: true, force: true })
+  for (const d of ['twitch', 'log']) fs.rmSync(path.join(dir, d), { recursive: true, force: true })
   const file = path.join(dir, 'manifest.json')
   const m = JSON.parse(fs.readFileSync(file, 'utf8'))
   m.name = 'Shields (Brave engine)'
@@ -606,7 +606,7 @@ function firefoxPackage (dir) {
   copyFresh(ext, dir)
   standInFiles(dir, (code) => OBJECTIONABLE.test(code))
   fs.copyFileSync(path.join(root, 'firefox', 'compat.js'), path.join(dir, 'shared', 'compat.js'))
-  for (const f of ['background.html', 'popup/popup.html', 'options/options.html', 'pages/blocked.html', 'pages/https.html']) {
+  for (const f of ['background.html', 'popup/popup.html', 'options/options.html', 'log/log.html', 'pages/blocked.html', 'pages/https.html']) {
     const file = path.join(dir, f)
     const html = fs.readFileSync(file, 'utf8')
     const tag = `<script src="${f.includes('/') ? '../' : ''}shared/compat.js"></script>\n`

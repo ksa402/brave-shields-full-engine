@@ -7,7 +7,8 @@
 //   101..130  every other list rule
 //   201..230  the user's own custom filters
 //      1000   Trackers & ads blocking = "Allow all" for a site
-//      2000   optional per-site blocking of third-party scripts / frames / fonts
+//      2000   optional per-site blocking of third-party scripts / frames / fonts, and
+//             the user's rules per site and domain
 //      5000   privacy features: GPC, referrer, language, query filter, HTTPS
 //      5100   never upgrade local addresses, or a port that may use HTTP
 //     10000   Shields down
@@ -19,6 +20,7 @@ import { CHALLENGE_HOSTS } from '../shared/challenge.js'
 import { LANGUAGE_HOSTS } from '../shared/language.js'
 import { convertFilterList, removeParamRules, isValidDnrDomain, ALL_RESOURCE_TYPES as ALL_TYPES, isStandIn } from './abp-to-dnr.js'
 import { LIST_PRIORITY } from './priorities.js'
+import { withParents } from '../shared/hostrules.js'
 import { isTwitchHost, shouldBlockTwitchAds } from '../shared/twitch.js'
 
 const USER_PRIORITY = 200
@@ -53,6 +55,56 @@ function domainsFromPatterns (patterns) {
 export const isBlockingId = (id) => id < ALLOW_ID || id >= SETTINGS_ID + SETTINGS_BLOCK_ID
 
 const isUnsafe = (r) => r.action.type === 'redirect' || r.action.type === 'modifyHeaders'
+
+// The rules per site and domain (shared/hostrules.js) together with the three switches
+// for third-party parts, which they can overrule. In Chrome's rules a "noop" can't
+// switch off another one, so nothing here overlaps: for each site its verdicts are
+// worked out first, and every rule only covers what it decides.
+export const MOST_HOST_RULES = 600
+export function hostConditions (settings) {
+  const rules = settings.hostRules
+  // sites with rules, or with their own say about one of the switches
+  const switched = Object.keys(settings.sites).filter((h) => ['scripts3p', 'frames3p', 'fonts'].some((k) => k in settings.sites[h]))
+  const others = [...new Set([...rules.sites(), ...switched])].filter(isValidDnrDomain)
+  const domains = rules.domains().filter(isValidDnrDomain)
+  const parts = ALL_TYPES.filter((t) => t !== 'main_frame')
+  const out = []
+  for (const site of ['*', ...others]) {
+    const inner = others.filter((h) => site === '*' || h.endsWith('.' + site))
+    const where = { ...(site === '*' ? {} : { initiatorDomains: [site] }), ...(inner.length ? { excludedInitiatorDomains: inner } : {}) }
+    const s = site === '*' ? settings.defaults : settings.forHost(site)
+    if (!s.shields) continue
+    const pageRule = rules.verdict({ from: site, to: site, type: 'inline-script' })
+    if (pageRule?.action === 'block') out.push({ action: 'inline', condition: { ...(site === '*' ? {} : { requestDomains: [site] }), ...(inner.length ? { excludedRequestDomains: inner } : {}), resourceTypes: ['main_frame', 'sub_frame'] } })
+
+    // rules about a domain
+    const known = new Map()
+    for (const d of domains) { const v = rules.find(site, d, '*'); if (v) known.set(d, v.action) }
+    const plain = { block: [], allow: [] }
+    for (const [d, action] of known) {
+      const above = withParents(d).slice(1).find((h) => known.has(h))
+      if (action === 'noop' || (above && known.get(above) === action)) continue
+      const below = [...known].filter(([h, a]) => h.endsWith('.' + d) && a !== action).map(([h]) => h)
+      if (below.length) out.push({ action, condition: { ...where, requestDomains: [d], excludedRequestDomains: below, resourceTypes: parts } })
+      else plain[action].push(d)
+    }
+    for (const action of ['block', 'allow']) if (plain[action].length) out.push({ action, condition: { ...where, requestDomains: plain[action], resourceTypes: parts } })
+
+    // rules about a type, and the switches, for all other domains
+    const rest = known.size ? { excludedRequestDomains: [...known.keys()] } : {}
+    for (const third of [false, true]) {
+      const by = { block: [], allow: [] }
+      for (const type of parts) {
+        const v = rules.verdict({ from: site, to: '', type, third })
+        const action = v ? v.action : (type === 'font' && s.fonts) || (third && ((type === 'script' && s.scripts3p) || (type === 'sub_frame' && s.frames3p))) ? 'block' : null
+        if (by[action]) by[action].push(type)
+      }
+      for (const action of ['block', 'allow']) if (by[action].length) out.push({ action, condition: { ...where, ...rest, domainType: third ? 'thirdParty' : 'firstParty', resourceTypes: by[action] } })
+    }
+  }
+  return out
+}
+const INLINE_OFF = "script-src * blob: data: 'unsafe-eval'"
 
 // Rules derived from settings. Pure, so it can be unit-tested.
 export function settingsRules ({ settings: s, queryFilterRules = [], httpsExceptions = [], langExceptions = [], referrerExceptions = [], httpAllowed = [], ownId = null }) {
@@ -97,7 +149,13 @@ export function settingsRules ({ settings: s, queryFilterRules = [], httpsExcept
   }
 
   // --- optional third-party switches ---
-  for (const [key, type, party] of [['scripts3p', 'script', true], ['frames3p', 'sub_frame', true], ['fonts', 'font', false]]) {
+  const mine = s.hostRules?.size ? hostConditions(s) : null
+  if (mine?.length > MOST_HOST_RULES) console.warn(`Shields: ${mine.length - MOST_HOST_RULES} rules per site left out`)
+  for (const { action, condition } of (mine || []).slice(0, MOST_HOST_RULES)) {
+    if (action === 'inline') add(5000, { type: 'modifyHeaders', responseHeaders: [{ header: 'Content-Security-Policy', operation: 'append', value: INLINE_OFF }] }, condition)
+    else add(2000, { type: action }, condition)
+  }
+  if (!mine) for (const [key, type, party] of [['scripts3p', 'script', true], ['frames3p', 'sub_frame', true], ['fonts', 'font', false]]) {
     const cond = { resourceTypes: [type], ...(party ? { domainType: 'thirdParty' } : {}) }
     if (d[key]) add(2000, { type: 'block' }, { ...cond, ...some('excludedInitiatorDomains', pick((e) => !up(e) || !e[key])) })
     else {

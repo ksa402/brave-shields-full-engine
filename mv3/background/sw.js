@@ -32,6 +32,9 @@ import { safeActions, safeSelectors, loadsSomething } from '../shared/safe-css.j
 import { isValidDnrDomain } from './abp-to-dnr.js'
 import { xCss, xResources } from '../shared/x.js'
 import { letsBlobWorkersLoad } from './csp.js'
+import { PLUS } from '../shared/edition.js'
+import { log } from './log.js'
+import { ownRule, countHost, hostList } from './ownrules.js'
 import { Challenges, CHALLENGE_CONFIG, nativeAcceptLanguage } from '../shared/challenge.js'
 
 // ---------------------------------------------------------------- state ---
@@ -110,7 +113,11 @@ function ensureReady () {
         if (tab.url && /^https?:/.test(tab.url)) {
           tabs.context(tab.id, tab)
           const t = tabState(tab.id)
-          if (!t.url) Object.assign(t, { url: tab.url, host: hostOf(tab.url), site: etld1(tab.url) })
+          if (!t.url) {
+            Object.assign(t, { url: tab.url, host: hostOf(tab.url), site: etld1(tab.url) })
+            const kept = PLUS && (await chrome.storage.session.get(`hosts:${tab.id}`))[`hosts:${tab.id}`]
+            if (kept?.url === t.url) Object.assign(t.stats.hosts, kept.hosts)
+          }
         }
       }
     })().catch((e) => { readyPromise = null; throw e })
@@ -134,6 +141,7 @@ const popups = new PopupBlocker({
   },
   onBlocked (tabId, url, reason) {
     record(tabId, 'popups', url)
+    log.add({ tab: tabId, type: 'popup', url, top: tabs.get(tabId)?.url, did: 'block' })
     console.log(`popup blocked (${reason}):`, url)
   }
 })
@@ -205,6 +213,62 @@ if (hasRuleDebug) {
   chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: true }).catch(() => {})
 }
 chrome.action.setBadgeBackgroundColor({ color: '#5f5f5f' })
+
+// ------------------------------------------------- hosts and request log ---
+// Plus: Chrome's rules decide on their own. These events, which can't change anything,
+// tell what became of each request.
+const OWN = chrome.runtime.getURL('')
+const pending = new Map() // requestId -> what the log says about it
+const hostsKey = (tabId) => `hosts:${tabId}`
+const saveTimers = new Map()
+function keepHosts (tabId) { // the worker is stopped when idle
+  if (saveTimers.has(tabId)) return
+  saveTimers.set(tabId, setTimeout(() => {
+    saveTimers.delete(tabId)
+    const t = tabs.get(tabId)
+    if (t) chrome.storage.session.set({ [hostsKey(tabId)]: { url: t.url, hosts: t.stats.hosts } }).catch(() => {})
+  }, 500))
+}
+
+async function onRequest (d) {
+  const entry = { tab: d.tabId, type: d.type, method: d.method, url: d.url }
+  pending.set(d.requestId, entry)
+  await ensureReady()
+  const top = d.type === 'main_frame' ? d.url : tabs.topOf(d)
+  const s = settings.forHost(hostOf(top))
+  entry.top = top
+  if (d.type !== 'main_frame' && d.tabId >= 0) {
+    entry.hosts = tabs.statsFor(d.tabId, top).hosts
+    countHost(entry.hosts, hostOf(d.url), false)
+    keepHosts(d.tabId)
+  }
+  if (!log.on || !s.shields || d.type === 'main_frame') return
+  const rule = ownRule({ s, rules: settings.hostRules, url: d.url, type: d.type, top, third: !top || !sameSite(d.url, top) })
+  entry.by = rule?.by
+  const source = isWeb(d.initiator) ? d.initiator + '/' : top
+  if ((!rule || rule.action === 'noop') && s.adblock !== 'off' && source) entry.ask = [d.url, REQUEST_TYPES[d.type] || 'other', source, s.adblock === 'aggressive' || sameSite(source, 'https://youtube.com/')]
+}
+const REQUEST_TYPES = { sub_frame: 'subdocument', stylesheet: 'stylesheet', script: 'script', image: 'image', font: 'font', object: 'object', xmlhttprequest: 'xmlhttprequest', ping: 'ping', csp_report: 'csp_report', media: 'media', websocket: 'websocket' }
+
+async function onOutcome (d, did, to) {
+  await ensureReady()
+  const entry = pending.get(d.requestId)
+  if (!entry) return
+  pending.delete(d.requestId)
+  const { hosts, ...rest } = entry
+  const n = hosts?.[hostOf(entry.url)]
+  if (n && (did === 'block' || did === 'replace')) { n[0]--; n[1]++; keepHosts(entry.tab) }
+  log.add({ ...rest, did, to })
+}
+
+if (PLUS) {
+  log.listen()
+  const all = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
+  chrome.webRequest.onBeforeRequest.addListener((d) => { if (!OWN.startsWith(d.initiator || '-')) onRequest(d) }, all)
+  chrome.webRequest.onErrorOccurred.addListener((d) => { onOutcome(d, d.error === 'net::ERR_BLOCKED_BY_CLIENT' ? 'block' : 'allow') }, all)
+  chrome.webRequest.onBeforeRedirect.addListener((d) => { onOutcome(d, /^(chrome-extension|data):/.test(d.redirectUrl) ? 'replace' : 'redirect', d.redirectUrl) }, all)
+  chrome.webRequest.onResponseStarted.addListener((d) => { onOutcome(d, 'allow') }, all)
+}
 
 // ------------------------------------------------- navigation ---
 chrome.webNavigation.onCreatedNavigationTarget.addListener(async (d) => {
@@ -414,6 +478,7 @@ function runInPage (tabId, frameId, documentId, cfg) {
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   await ensureReady()
   tabs.forget(tabId)
+  if (PLUS) chrome.storage.session.remove(hostsKey(tabId)).catch(() => {})
   challenges.forget(tabId)
   upgraded.delete(tabId)
   for (const k of workersOpen.keys()) if (k.startsWith(tabId + ':')) workersOpen.delete(k)
@@ -426,7 +491,8 @@ function tabReport (tabId, tab) {
   const host = hostOf(url)
   const t = tabs.get(tabId)
   const { stats, blocked } = t && t.host === host ? t : { stats: newStats(), blocked: [] }
-  return { url, host, site: url && etld1(url), stats, blocked: blocked.slice(-200), settings: { ...settings.forHost(host), forget: forget.has(url) }, engine: engine.status }
+  const plus = PLUS ? { hosts: hostList(stats.hosts, etld1), rules: settings.global.hostRules } : {}
+  return { ...plus, url, host, site: url && etld1(url), stats, blocked: blocked.slice(-200), settings: { ...settings.forHost(host), forget: forget.has(url) }, engine: engine.status }
 }
 
 // ---------------------------------------- messages

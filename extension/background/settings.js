@@ -1,6 +1,7 @@
 import { LANGS } from '../shared/lang.js'
 import { validSubscriptionUrl, MOVED_LISTS } from './lists.js'
 import { PLUS } from '../shared/edition.js'
+import { HostRules } from '../shared/hostrules.js'
 
 // Shields settings: global defaults + per-site overrides, mirroring Brave's
 // Shields panel and brave://settings/shields. Kept in memory so the webRequest
@@ -41,6 +42,7 @@ export const GLOBAL_DEFAULTS = {
   googleAi: false, //             Google Search: hide AI answers
   googlePaa: false, //            Google Search: hide "People also ask"
   googleAiTab: false, //          Google Search: hide the AI Mode tab
+  hostRules: '', //              Rules per site and domain, see shared/hostrules.js
   subscriptions: [], //           [{ url, title }] lists added by URL
   updateCheck: true, //           Look for a new release on GitHub once a day
   lists: {}, //                   uuid -> boolean (overrides catalog default_enabled)
@@ -61,7 +63,7 @@ export function listsDue (global, now = Date.now()) {
 // Features Brave Shields doesn't have: gone in the plain edition, so nothing can
 // turn them on (unknown keys are ignored everywhere).
 export const PLUS_SITE = ['popups', 'scripts3p', 'frames3p', 'fonts']
-export const PLUS_GLOBAL = ['twitchAdblock', 'xAds', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish', 'googleAi', 'googlePaa', 'googleAiTab']
+export const PLUS_GLOBAL = ['twitchAdblock', 'xAds', 'webrtc', 'noPrefetch', 'noNotifications', 'cspReports', 'forceEnglish', 'googleAi', 'googlePaa', 'googleAiTab', 'hostRules']
 if (!PLUS) {
   for (const k of PLUS_SITE) delete SITE_DEFAULTS[k]
   for (const k of PLUS_GLOBAL) delete GLOBAL_DEFAULTS[k]
@@ -78,6 +80,8 @@ class Settings {
   constructor () {
     this.global = { ...GLOBAL_DEFAULTS }
     this.defaults = { ...SITE_DEFAULTS }
+    this.rules = new HostRules()
+    this.rulesText = ''
     this.sites = {} // hostname -> partial settings
     this.listeners = []
   }
@@ -100,6 +104,13 @@ class Settings {
 
   forHost (host) {
     return { ...this.defaults, ...(this.sites[host] || {}) }
+  }
+
+  // The rules per site and domain, read again only when they changed
+  get hostRules () {
+    const text = this.global.hostRules || ''
+    if (this.rulesText !== text) { this.rulesText = text; this.rules = new HostRules(text) }
+    return this.rules
   }
 
   async setSite (host, patch) {
@@ -157,6 +168,7 @@ class Settings {
     if (LIST_HOURS.includes(g.listUpdateHours)) global.listUpdateHours = g.listUpdateHours
     if (Object.hasOwn(LANGS, g.language)) global.language = g.language
     if (typeof g.customFilters === 'string') global.customFilters = g.customFilters
+    if (PLUS && typeof g.hostRules === 'string') global.hostRules = new HostRules(g.hostRules).toString()
     global.lists = Object.fromEntries(Object.entries(isObj(g.lists) ? g.lists : {}).filter(([, v]) => typeof v === 'boolean'))
     global.subscriptions = (Array.isArray(g.subscriptions) ? g.subscriptions : [])
       .map((s) => ({ url: validSubscriptionUrl(s?.url), title: String(s?.title || '').slice(0, 200) })).filter((s) => s.url)
