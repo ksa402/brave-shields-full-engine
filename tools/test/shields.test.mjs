@@ -633,7 +633,7 @@ ok('scriptlets packaged for Chrome')
   ok('rules per site come back from a backup, and only rules do')
 }
 {
-  const { HtmlRules, htmlLines, parseSelector } = await imp('background/htmlfilter.js')
+  const { HtmlRules, htmlLines, parseSelector, findElements, tooSlow } = await imp('background/htmlfilter.js')
   const html = new HtmlRules(htmlLines('! c\nnews.com,~blog.news.com##^script:has-text(ads)\nshop.*##^script:has-text(/a(b|c)/i)\nnews.com##^responseheader(refresh)\nnews.com##^responseheader(content-security-policy)\nold.com##^script\nold.com#@#^script\n##^script\nnews.com##.x\n'))
   const got = (h, d) => { const r = html.for(h, d); return r && [r.headers, r.selectors.map((s) => s.text)] }
   assert.deepEqual(got('www.news.com', 'news.com'), [['refresh'], ['script:has-text(ads)']])
@@ -647,6 +647,21 @@ ok('scriptlets packaged for Chrome')
   for (const f of fs.readdirSync(path.join(root, 'extension/data/lists'))) for (const line of htmlLines(fs.readFileSync(path.join(root, 'extension/data/lists', f), 'utf8')).split('\n').filter((l) => l && !l.includes('responseheader('))) { all++; if (!parseSelector(line.split('#^')[1])) { bad++; console.log('   not understood:', line.slice(0, 160)) } }
   assert.ok(all > 50 && bad / all < 0.1, `${bad} of ${all}`)
   ok(`rules for the page's source: ${all - bad} of ${all} in the lists are understood`)
+
+  const cut = (h, ...tags) => findElements(h, tags).map(([a, b]) => h.slice(a, b))
+  assert.deepEqual(cut('<SCRIPT src="a>b">1</script ><!-- <script>2</script> --><scripty><meta x=\'>\'><script>3', 'script', 'meta'), ['<SCRIPT src="a>b">1</script >', "<meta x='>'>"])
+  assert.deepEqual(cut('<!-- <style>a</style><style a="b', 'style'), ['<style>a</style>'])
+  const MB = 1024 * 1024
+  const many = (x, size = 10 * MB) => x.repeat(size / x.length)
+  let attributes = '<p '
+  for (let i = 0; i < 6000; i++) attributes += `a${i}=">"`
+  assert.deepEqual([many('<div>'), attributes, many('<a b="'), '<a '.repeat(4000) + 'b="' + many('x') + '"'].map(tooSlow), [true, true, true, true])
+  assert.deepEqual([many('<p class="a">x</p>', MB / 3), `<img src="data:${many('A')}">`, many('a < b '), many('<!--')].map(tooSlow), [false, false, false, false])
+  // hours, before; the limit is generous for a busy computer
+  const started = Date.now()
+  for (const x of ['<!--', '<script ', '<script>', '<script a="', '<script   =   ']) findElements(many(x, 5 * MB), ['script', 'style'])
+  assert.ok(Date.now() - started < 30000, 'too slow')
+  ok("a page can't hold up the search in its source")
 }
 
 console.log(`\n${n} Shields tests passed`)

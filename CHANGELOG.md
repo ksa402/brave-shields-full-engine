@@ -3,6 +3,11 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- Shields Plus for Firefox: a page that one of the `##^` rules is about could be written so that searching it took hours, and the extension stood still meanwhile. The search is now quick for any page, and a page that Firefox itself would be slow to read is left as it is.
+
 ## [0.10.0] - 2026-12-23
 
 ### Added

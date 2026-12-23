@@ -100,6 +100,7 @@ function handler (scheme) {
       start('file', '/worker.js?a=1'); start('fileModule', '/worker.js', { type: 'module' }) }, 500)</script>`))
     if (u.pathname === '/answer.json') return send('application/json', 'ok')
     if (u.pathname === '/source') return send('text/html; charset=windows-1256', Buffer.concat([Buffer.from(page('<script>window.one=1</script><script id="t">window.trap="spyOnBlocker"</script><!-- <script id="t">window.trap="spyOnBlocker"</script> --><script>window.two=2</script><p id="w">')), Buffer.from([0xe3, 0xd1]), Buffer.from('</p>')]), { refresh: '900' })
+    if (u.pathname === '/endless') return send('text/html', page('<script>window.trap="spyOnBlocker"</script><script>window.two=2</script>' + '<!--'.repeat(500000)))
     if (u.pathname === '/named') return send('text/html', page('<script src="https://metrics.news.example/a.js"></script><script src="https://static.news.example/b.js"></script>'))
     if (u.pathname === '/pick') return send('text/html', page('<div class="promo-box" style="height:100px">ad</div><p id="keep">text</p>'))
     if (u.hostname === 'www.google.com' && u.pathname === '/search') {
@@ -532,7 +533,9 @@ try {
     const source = await p.run('({ trap: window.trap || null, one: window.one, two: window.two, word: document.getElementById("w").textContent, there: !!document.getElementById("t"), comment: document.body.innerHTML.includes("<!-- <script") })')
     if (ff) check('a script is taken out of the page before it runs, the rest stays', source.trap === null && !source.there && source.one === 1 && source.two === 2 && source.word === '\u0645\u0631' && source.comment, source)
     else check('a rule for the source leaves the page alone in Chromium', source.trap === 'spyOnBlocker' && source.two === 2, source)
-    await p.close(); await reset()
+    await p.close()
+    if (ff) { p = await open('https://news.example/endless'); check('... also on a page made to be slow to search', await until(() => p.run('window.two === 2 && window.trap === undefined'), 10000)); await p.close() }
+    await reset()
     if (mode === 'mv2') {
       const t = (await targets()).find((x) => x.type === 'background_page' && x.url.includes(id))
       const b = await attach(t.targetId)

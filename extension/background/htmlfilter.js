@@ -14,6 +14,7 @@ const LINE = /^([^#]*)#(@?)#\^(.+)$/
 const HEADERS = new Set(['location', 'refresh', 'report-to', 'set-cookie']) // the ones uBlock Origin allows
 const TAGS = { script: true, style: true, meta: false, link: false, source: false } // has it an end tag?
 const MAX_BYTES = 10 * 1024 * 1024
+const MAX_PIECES = 5000 // different ones that are looked at closely
 
 export function htmlLines (text) {
   let out = ''
@@ -141,14 +142,77 @@ export class HtmlRules {
 }
 
 // ---------------------------------------------------------- the page ---
-const ATTRIBUTES = '(?:"[^"]*"|\'[^\']*\'|[^\'">])*'
-const PIECES = Object.fromEntries(Object.entries(TAGS).map(([tag, ends]) => [tag, `<${tag}(?=[\\s/>])${ATTRIBUTES}>${ends ? `[\\s\\S]*?</${tag}\\s*>` : ''}`]))
+// Reads a tag from the end of its name, as the browser does: a > inside a quoted value
+// doesn't end it. Returns { end: -1 if it never ends, attributes }
+const ATTRIBUTE = /[\t\n\f\r /]*(?:(>)|[^\t\n\f\r />][^\t\n\f\r />=]*(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|(?!["'])[^\t\n\f\r >]*))?)/y
+function readTag (html, from, most = Infinity) {
+  ATTRIBUTE.lastIndex = from
+  for (let attributes = 0, m; (m = ATTRIBUTE.exec(html)); attributes++) {
+    if (m[1]) return { end: ATTRIBUTE.lastIndex, attributes }
+    if (attributes >= most) return { end: ATTRIBUTE.lastIndex, attributes }
+    from = ATTRIBUTE.lastIndex
+  }
+  return { end: -1, attributes: 0 }
+}
+
+// Firefox needs a second for 40,000 elements inside each other or a tag with 70,000
+// attributes, and four times as long for twice as many. The whole extension would wait, so
+// a page that could be like that is left alone. What only looks like a tag counts too:
+// telling them apart is where a page could trick this.
+const MAX_TAGS = 25000
+const MAX_ATTRIBUTES = 5000
+export function tooSlow (html) {
+  const start = /<[a-z][^\t\n\f\r />]*/gi
+  let tags = 0
+  let work = 5 * html.length + 1e6
+  while (start.test(html)) {
+    const from = start.lastIndex
+    const { end, attributes } = readTag(html, from, MAX_ATTRIBUTES)
+    work -= (end < 0 ? html.length : end) - from
+    if (++tags > MAX_TAGS || attributes >= MAX_ATTRIBUTES || work < 0) return true
+  }
+  return false
+}
+
+// [start, end] of every element with one of these tags, outside comments. One way through
+// the page, however it's written: a regular expression for all of it took hours for a page
+// made to be slow, and the whole extension waits meanwhile.
+export function findElements (html, tags) {
+  const out = []
+  const start = new RegExp(`<!--|<(${tags.join('|')})(?=[\\s/>])`, 'gi')
+  const without = new Set() // end tags that don't come any more
+  let unended = 0
+  for (let m; (m = start.exec(html));) {
+    if (!m[1]) {
+      const end = without.has('--') ? -1 : html.indexOf('-->', start.lastIndex)
+      if (end < 0) without.add('--')
+      else start.lastIndex = end + 3
+      continue
+    }
+    const tag = m[1].toLowerCase()
+    let { end } = readTag(html, start.lastIndex)
+    // the browser drops a tag that never ends, with all that follows
+    if (end < 0) { if (++unended > 20) break; continue }
+    start.lastIndex = end
+    if (TAGS[tag]) {
+      if (without.has(tag)) continue
+      const close = new RegExp(`</${tag}\\s*>`, 'gi')
+      close.lastIndex = end
+      if (!close.test(html)) { without.add(tag); continue }
+      end = start.lastIndex = close.lastIndex
+    }
+    out.push([m.index, end])
+  }
+  return out
+}
 
 // bytes: the page. Returns { ranges: [[start, end]], rules: texts that matched }
 export function findPieces (bytes, charset, selectors) {
+  const page = new TextDecoder(charset || 'utf-8').decode(bytes)
+  if (tooSlow(page)) { console.warn('Shields: page left as it is, it would take too long'); return { ranges: [], rules: [] } }
   const decoder = new TextDecoder(charset || 'utf-8')
   const parse = (html) => new DOMParser().parseFromString(html, 'text/html')
-  const doc = parse(decoder.decode(bytes))
+  const doc = parse(page)
   const rules = []
   const found = new Set()
   for (const { text, steps } of selectors) {
@@ -164,11 +228,15 @@ export function findPieces (bytes, charset, selectors) {
   // one character per byte, so a place in the text is a place in the page
   const plain = new TextDecoder('latin1').decode(bytes)
   const tags = [...new Set([...found].map((n) => n.localName))]
-  for (const m of plain.matchAll(new RegExp(`<!--[\\s\\S]*?-->|${tags.map((tag) => PIECES[tag]).join('|')}`, 'gi'))) {
-    if (m[0].startsWith('<!--')) continue
-    const range = [m.index, m.index + m[0].length]
-    const piece = parse(decoder.decode(bytes.subarray(...range))).querySelector(tags.join())
-    if (piece && [...found].some((n) => n.isEqualNode(piece))) ranges.push(range)
+  const wanted = new Set([...found].map((n) => n.outerHTML))
+  const known = new Map() // the same piece can be there many times
+  for (const [from, to] of findElements(plain, tags)) {
+    const text = plain.slice(from, to)
+    if (!known.has(text)) {
+      if (known.size >= MAX_PIECES) continue
+      known.set(text, wanted.has(parse(decoder.decode(bytes.subarray(from, to))).querySelector(tags.join())?.outerHTML))
+    }
+    if (known.get(text)) ranges.push([from, to])
   }
   return { ranges, rules }
 }
@@ -198,10 +266,11 @@ export function filterPage (d, headers, selectors, removed) {
       const charset = charsetOf(header('content-type')) || charsetOf(new TextDecoder('latin1').decode(bytes.subarray(0, 1024)))
       const { ranges, rules } = findPieces(bytes, charset, selectors)
       if (ranges.length) {
-        const kept = []
+        const kept = new Uint8Array(size)
+        let length = 0
         at = 0
-        for (const [from, to] of ranges) { kept.push(bytes.slice(at, from).buffer); at = to }
-        chunks = [...kept, bytes.slice(at).buffer]
+        for (const [from, to] of [...ranges, [size, size]]) { kept.set(bytes.subarray(at, from), length); length += from - at; at = to }
+        chunks = [kept.slice(0, length).buffer]
         rules.forEach(removed)
       }
     } catch (e) { console.warn('Shields: page left as it is:', e) }

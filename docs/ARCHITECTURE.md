@@ -77,7 +77,7 @@ Scriptlets are packaged as functions (`background/scriptlets.js`, generated). `s
 
 - **Rules per domain:** `shared/hostrules.js` reads and ranks them as uBlock Origin does. In MV2 `checkRequest()` asks it before the engine. In MV3 `hostConditions()` in `mv3/background/dnr.js` turns them into rules that never overlap, because "leave to the lists" can't cancel another rule in Chrome. A unit test compares both on random rules.
 - **Request log:** `background/log.js` only passes entries to an open `log/log.html`, and keeps none. That page finds the rule's text with a debug engine of its own, whose memory is free again when it closes.
-- **Page source:** `background/htmlfilter.js`. The page is parsed only to find what a rule means. Then those bytes are cut out and the rest is passed on unchanged, never written anew.
+- **Page source:** `background/htmlfilter.js`. The page is parsed only to find what a rule means. Then those bytes are cut out and the rest is passed on unchanged, never written anew. A page with so many tags that Firefox would be slow to parse it is left as it is.
 
 ## Updates
 
