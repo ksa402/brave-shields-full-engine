@@ -405,7 +405,11 @@ ok('scriptlets packaged for Chrome')
   const rules = (url) => safeActions(JSON.parse(shields.url_cosmetic_resources(url, false)).procedural_actions, slowPattern)
   assert.equal(rules('https://www.youtube.com/watch?v=x').length, 1)
   assert.equal(rules('https://example.com/').length, 0)
-  ok("YouTube's interruptions message")
+  const hidden = (url) => JSON.parse(shields.url_cosmetic_resources(url, false)).force_hide_selectors
+  assert.deepEqual(hidden('https://www.youtube.com/'), ['ytd-rich-item-renderer:has(ytd-ad-slot-renderer)'])
+  assert.deepEqual(hidden('https://m.youtube.com/'), ['ytm-rich-item-renderer:has(ad-slot-renderer)'])
+  assert.deepEqual(hidden('https://example.com/'), [])
+  ok("YouTube's interruptions message and home page ads")
 }
 // --- hostile filter lists
 {

@@ -15,10 +15,15 @@ import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
 // Lists that only make sense in Brave for iOS
 const SKIP_LISTS = new Set(['9F38E77A-64AA-4C5F-AF37-727CAE1266FF'])
 
-// Plus: YouTube's "Experiencing interruptions?" message, which it shows to ad blockers.
-// Brave's list hides it too, but only in aggressive mode, and with it every other message
-// in the same box. This hides the one message.
-export const PLUS_RULES = 'www.youtube.com##snackbar-view-model:has-text(Experiencing interruptions?)\n'
+// Plus: hidden on YouTube in standard mode too. Brave's lists have rules for both, but
+// Brave only uses rules with :has() or :has-text() in aggressive mode.
+export const PLUS_RULES = [
+  // The message it shows to ad blockers. Brave's rule hides every message in that box.
+  'www.youtube.com##snackbar-view-model:has-text(Experiencing interruptions?)',
+  // Sponsored videos and links between the videos on the home page
+  'www.youtube.com##ytd-rich-item-renderer:has(ytd-ad-slot-renderer)',
+  'm.youtube.com##ytm-rich-item-renderer:has(ad-slot-renderer)'
+].join('\n') + '\n'
 
 // --- tiny IndexedDB key/value store ---------------------------------------
 const db = new Promise((resolve, reject) => {

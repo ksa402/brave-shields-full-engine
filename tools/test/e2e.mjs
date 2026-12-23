@@ -753,6 +753,7 @@ try {
     await pop.close()
     const low = await open(`chrome-extension://${id}/popup/popup.html?tab=${tid}`)
     await low.send('Emulation.setDeviceMetricsOverride', { width: 340, height: 400, deviceScaleFactor: 1, mobile: false })
+    check('the panel opens with its sections closed', await low.run('document.getElementById("advanced").open === false && !document.querySelector("details[open]")'))
     await low.run('for (const d of document.querySelectorAll("details")) d.open = true')
     const fit = await low.run('(() => { const d = document.documentElement; scrollTo(0, 50); return { client: d.clientWidth, content: d.scrollWidth, scrolled: scrollY } })()')
     check('a panel taller than its window scrolls without scrollbars', fit.client === 340 && fit.content === 340 && fit.scrolled === 50, fit)

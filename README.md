@@ -85,6 +85,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Hide the empty spaces ads leave behind, using Brave's own script | ✅ | ✅ |
 | Block YouTube ads, with the rules in Brave's lists | ✅ | ✅ |
 | Hide YouTube's "Experiencing interruptions?" message (English) | Aggressive mode only | ✅ |
+| Hide sponsored videos on YouTube's home page | Aggressive mode only | ✅ |
 | Remove ads (promoted posts) on X / Twitter, with the rules in Brave's lists | ✅ | ✅ |
 | Hide cookie notices and "get our app" banners | ✅ | ✅ |
 | Close popunders, the ad tabs that open when you click anywhere | — | ✅ |
