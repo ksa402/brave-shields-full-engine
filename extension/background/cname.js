@@ -17,7 +17,14 @@ export class Uncloaker {
     this.dns = dns
     this.waits = waits
     this.now = now
-    this.names = new Map() // host -> { name: Promise, known: the answer, until }
+    // Context -> host -> { name: Promise, known: the answer, until }. Apart, so a normal
+    // window can't tell from the time it takes where someone went in a private one
+    this.contexts = new Map()
+  }
+
+  // `open`: the contexts that still have a tab. The rest is forgotten
+  closed (open) {
+    for (const c of [...this.contexts.keys()]) if (!open.includes(c)) this.contexts.delete(c)
   }
 
   // DNS would answer for this computer, not for the proxy that makes the request
@@ -26,10 +33,12 @@ export class Uncloaker {
   }
 
   // d: the request. Asks at most once in a while, and remembers the answer
-  lookUp (d) {
+  lookUp (d, context) {
     const host = new URL(d.url).hostname
     if (!isName(host)) return null
-    let entry = this.names.get(host)
+    if (!this.contexts.has(context)) this.contexts.set(context, new Map())
+    const names = this.contexts.get(context)
+    let entry = names.get(host)
     if (!entry || entry.until < this.now()) {
       const before = entry?.known // still the best guess until the new answer is here
       entry = { until: this.now() + KEEP, known: before }
@@ -37,8 +46,8 @@ export class Uncloaker {
       entry.name = Promise.race([name, new Promise((resolve) => setTimeout(resolve, PATIENCE, ''))])
       const own = entry
       name.then((late) => { own.name = late; own.known = late })
-      if (this.names.size >= MAX) this.names.clear()
-      this.names.set(host, entry)
+      if (names.size >= MAX) names.clear()
+      names.set(host, entry)
     }
     return entry
   }
@@ -49,13 +58,13 @@ export class Uncloaker {
   }
 
   // The same address under its real name, or null if it has no other
-  async realUrl (d) {
-    return renamed(d.url, await this.lookUp(d)?.name)
+  async realUrl (d, context) {
+    return renamed(d.url, await this.lookUp(d, context)?.name)
   }
 
   // The same, right now: null too while the name isn't known yet
-  knownUrl (d) {
-    return renamed(d.url, this.lookUp(d)?.known)
+  knownUrl (d, context) {
+    return renamed(d.url, this.lookUp(d, context)?.known)
   }
 }
 

@@ -21,7 +21,8 @@ function bare (text) {
       const hex = /^[0-9a-f]{1,6}/i.exec(text.slice(i + 1, i + 7))?.[0]
       if (hex) {
         i += hex.length
-        if (/\s/.test(text[i + 1] || '')) i++
+        // A space after it belongs to it, and \r\n counts as one
+        if (/\s/.test(text[i + 1] || '')) i += text.startsWith('\r\n', i + 1) ? 2 : 1
         const code = parseInt(hex, 16)
         out += /[a-z0-9-]/i.test(String.fromCharCode(code)) && code < 128 ? String.fromCharCode(code) : '_'
       } else {

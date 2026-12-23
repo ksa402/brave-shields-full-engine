@@ -65,7 +65,7 @@ const tokens = new Tokens({
   load: async () => (await chrome.storage.session.get('tokens')).tokens,
   save: (tokens) => chrome.storage.session.set({ tokens })
 })
-tabs.watch(tokens)
+tabs.watch((open) => tokens.closed(open))
 forget.cleared = (site) => tokens.renew(site)
 
 async function loadSessionSets () {

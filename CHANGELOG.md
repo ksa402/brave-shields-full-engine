@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+- Firefox and Helium: the real names of trackers' servers that were learnt in a private window, or a Firefox container, are kept apart and forgotten with it. A site could have told from the time a request takes.
+- The check for style sheets that load something also sees an escape that ends in a Windows line break.
+
+### Fixed
+- Firefox: a worker file whose tab closes while it loads no longer causes an error.
+
 ## [0.10.2] - 2026-12-23
 
 ### Security

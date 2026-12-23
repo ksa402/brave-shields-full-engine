@@ -20,7 +20,7 @@ const { settingsRules, withinLimits, LOCAL_HTTP } = await imp('background/dnr.js
 const { cookieRules, scriptRules } = await imp('background/controls.js')
 const { preprocess, evalCondition, looksLikeList, validSubscriptionUrl } = await imp('background/lists.js')
 const { addNonce, letsBlobWorkersLoad } = await imp('background/csp.js')
-const { withProtection } = await imp('background/workers.js')
+const { withProtection, watchWorkerFiles } = await imp('background/workers.js')
 const { pickerFilter, allowed } = await imp('background/messages.js')
 const { settings, listsDue } = await imp('background/settings.js')
 const { cleanUrl, compileCleanRules } = await imp('background/menus.js')
@@ -134,6 +134,15 @@ await new Promise((resolve) => setTimeout(resolve, 2300)); assert.equal(await sl
   assert.equal(refuses.knownUrl(d), null); await new Promise((resolve) => setTimeout(resolve, 5)); assert.equal(refuses.knownUrl(d), null)
   ok('where a request can\'t wait for DNS, the real name counts from the next one on')
 }
+{
+  let asked = 0; const d = { url: 'https://m.shop.com/a.js' }
+  const u = new Uncloaker({ resolve: async () => { asked++; return { canonicalName: 'x.net' } } })
+  for (const c of ['normal', 'private', 'normal', 'private']) assert.equal(await u.realUrl(d, c), 'https://x.net/a.js')
+  assert.equal(asked, 2)
+  u.closed(['normal']); await u.realUrl(d, 'normal'); assert.equal(asked, 2)
+  await u.realUrl(d, 'private'); assert.equal(asked, 3)
+  ok('names learnt in a private window stay there, and go with it')
+}
 ok('a slow DNS server holds a page up for a second at most')
 ok('trackers hidden behind another name: asked once, and never past a proxy')
 
@@ -160,6 +169,33 @@ for (const x of ['import"a"', 'import a from "a"', 'import a,{b as c}from\'a\'',
 for (const x of ['// please import data from "the page"', '/* import a from "a" */', 'self.x = "import a from \'a\'"', "x='import \"a\"'", '`\nimport a from "a"\n`', 'x=/["\']/;y="import a from \'a\'"', 'x = {import: "a"}', 'a.import("b")', 'import("a")', 'import.meta.url', 'const from = 1 // import\nx = "a"']) {
   const all = withProtection(x, 'ours;', false)
   assert.equal(all, 'ours;', x)
+}
+{
+  // A worker's file as Firefox hands it over. gone: the tab is closed, so nothing can be written
+  const play = async (events, { gone = false } = {}) => {
+    const on = {}; const calls = []; const old = chrome.webRequest
+    const act = (name) => (x) => { calls.push(name); if (gone && name !== 'suspend') throw new Error('Invalid state') }
+    const body = Object.fromEntries(['write', 'suspend', 'close', 'disconnect'].map((n) => [n, act(n)]))
+    const event = (name) => ({ addListener: (f) => { on[name] = f } })
+    chrome.webRequest = { filterResponseData: () => body, onBeforeSendHeaders: event('send'), onHeadersReceived: event('got'), onCompleted: event('done'), onErrorOccurred: event('failed') }
+    let settle; const cfg = new Promise((resolve) => { settle = resolve })
+    watchWorkerFiles(() => cfg)
+    on.send({ requestId: 1, requestHeaders: [{ name: 'Sec-Fetch-Dest', value: 'worker' }] })
+    on.got({ requestId: 1, statusCode: 200, tabId: 1, frameId: 0, documentUrl: 'https://a.com/', responseHeaders: [] })
+    chrome.webRequest = old
+    for (const e of events) e === 'stop' ? body.onstop() : body.ondata({ data: new Uint8Array(e) })
+    settle({ shields: true, gpc: true })
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    return calls.join(' ')
+  }
+  const lost = []; const note = (e) => lost.push(e); process.on('unhandledRejection', note)
+  const big = 3 * 1024 * 1024
+  assert.equal(await play([10, 'stop']), 'write write close')
+  assert.equal(await play([big]), 'suspend write write disconnect')
+  assert.equal(await play([big, 'stop']), 'suspend write write close')
+  await play([10, 'stop'], { gone: true }); await play([big], { gone: true })
+  process.off('unhandledRejection', note); assert.deepEqual(lost, [])
+  ok('a worker file is ended the way Firefox wants, also when its tab closes early')
 }
 {
   const started = Date.now()
@@ -456,7 +492,7 @@ ok('scriptlets packaged for Chrome')
   assert.equal(safeActions(page('bank.example##.c:has-text(/^(a+)+$/)\nbank.example##.d:has-text(/^Ad[0-9]+$/)', 0).procedural_actions).length, 1, 'a slow expression')
   for (const x of ['.a', '#a > b:has(> i[title="}{/*"])', 'a[href^="https://x.y/url("]', '.w-1\\/2', ':is(.a, .b):not([x])']) assert.ok(safeSelector(x), x)
   for (const x of ['a{}', 'a/**/b', 'a[x', 'a)', 'a"b', "a'", 'a\\', 'a<b', 'a[x="1\n"]', 'a;b', ':foo(url(x))', ':foo(\\75 rl(x))', null]) assert.ok(!safeSelector(x), String(x))
-  assert.deepEqual(['a{b:url(x)}', 'a{b:\\75 rl(x)}', '@import "x"', 'a{b:image-set("x" 1x)}', 'a{content:"url(x)"}', '.a{display:none !important}', 'a{b:u\\rl(x)}', 'a{b:\\src("x")}', '/* " */a{b:url(x)}/* " */', 'a{content:"'].map(loadsSomething), [true, true, true, true, false, false, true, true, true, true])
+  assert.deepEqual(['a{b:url(x)}', 'a{b:\\75 rl(x)}', '@import "x"', 'a{b:image-set("x" 1x)}', 'a{content:"url(x)"}', '.a{display:none !important}', 'a{b:u\\rl(x)}', 'a{b:u\\72\r\nl(x)}', 'a{b:u\\72\nl(x)}', 'a{b:\\src("x")}', '/* " */a{b:url(x)}/* " */', 'a{content:"'].map(loadsSomething), [true, true, true, true, false, false, true, true, true, true, true, true])
   const { TWITCH_SDA_CSS } = await imp('shared/twitch.js')
   const { googleCss, GOOGLE_OPTIONS } = await imp('shared/google.js'); const { xCss } = await imp('shared/x.js')
   const sheets = [TWITCH_SDA_CSS, googleCss('https://www.google.com/search?q=a', Object.fromEntries(GOOGLE_OPTIONS.map((k) => [k, true]))), xCss('https://x.com/', { adblock: 'standard' }, { xAds: true })]

@@ -83,10 +83,17 @@ export class Tabs extends Map {
 
   forget (tabId) { this.delete(tabId); this.contexts.delete(tabId) }
 
-  watch (tokens) {
+  // The same without waiting, for a request. Only Firefox says it there
+  contextNow (d) {
+    return d.cookieStoreId ? contextOf(d) : this.contexts.get(d.tabId) || 'unknown'
+  }
+
+  // closed: (contexts that still have a tab) => {}
+  watch (closedTab) {
+    chrome.tabs.query({}, (all) => { for (const tab of all || []) this.contexts.set(tab.id, contextOf(tab)) })
     chrome.tabs.onCreated.addListener((tab) => { this.contexts.set(tab.id, contextOf(tab)) })
     chrome.tabs.onRemoved.addListener((closed) => {
-      chrome.tabs.query({}, (all) => tokens.closed((all || []).filter((t) => t.id !== closed).map(contextOf)))
+      chrome.tabs.query({}, (all) => closedTab((all || []).filter((t) => t.id !== closed).map(contextOf)))
     })
   }
 }

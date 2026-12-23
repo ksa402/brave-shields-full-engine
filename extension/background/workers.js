@@ -45,6 +45,7 @@ export function watchWorkerFiles (frameConfig) {
     const chunks = []
     let size = 0
     let passing = false
+    let stopped = false
     // Our code, then what has come of the file. A worker must start even if this fails
     const pass = async () => {
       passing = true
@@ -57,17 +58,25 @@ export function watchWorkerFiles (frameConfig) {
       } catch (e) { console.warn('Shields: worker left as it is:', e) }
       for (const c of chunks.splice(0)) body.write(c)
     }
+    // Firefox wants close() once the file has ended, disconnect() before that. The tab can
+    // be gone by now: then all of these fail, and nobody is waiting for the worker
+    const end = async () => {
+      try {
+        await pass()
+        if (stopped) body.close()
+        else body.disconnect()
+      } catch {}
+    }
     body.ondata = (e) => {
       chunks.push(e.data)
       size += e.data.byteLength
       if (passing || size <= MAX_BYTES) return
-      body.suspend() // the rest waits in the network, not here
-      pass().then(() => body.disconnect())
+      try { body.suspend() } catch {} // the rest waits in the network, not here
+      end()
     }
-    body.onstop = async () => {
-      if (passing) return
-      await pass()
-      body.close()
+    body.onstop = () => {
+      stopped = true
+      if (!passing) end()
     }
   }, filter, ['blocking', 'responseHeaders'])
   for (const done of ['onCompleted', 'onErrorOccurred']) chrome.webRequest[done].addListener((d) => { files.delete(d.requestId) }, filter)

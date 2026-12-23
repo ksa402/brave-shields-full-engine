@@ -63,7 +63,7 @@ function isLocalHost (host) {
 }
 
 const tokens = new Tokens()
-tabs.watch(tokens)
+tabs.watch((open) => { tokens.closed(open); uncloaker.closed(open) })
 forget.cleared = (site) => tokens.renew(site)
 
 // ------------------------------------------------------------- data ---
@@ -262,7 +262,8 @@ function checkRequest (d, top, s) {
     if (hidden.important || (hidden.matched && !hidden.has_exception)) return block(hidden)
     d.why = before && { ...before, cname }
   }
-  return uncloaker.waits ? uncloaker.realUrl(d).then(behind) : behind(uncloaker.knownUrl(d))
+  const context = tabs.contextNow(d)
+  return uncloaker.waits ? uncloaker.realUrl(d, context).then(behind) : behind(uncloaker.knownUrl(d, context))
 }
 
 chrome.webRequest.onBeforeRequest.addListener(onBeforeRequest, { urls: ['<all_urls>'] }, ['blocking'])
