@@ -274,7 +274,7 @@ export class DnrManager {
   async init ({ httpAllowed }) {
     this.httpAllowed = httpAllowed
     const json = async (p) => (await fetch(chrome.runtime.getURL(p))).json()
-    this.manifest = await json('rulesets/manifest.json')
+    this.manifest = await json('rulesets/index.json')
     this.redirectMap = await json('redirects/map.json')
     this.standInData = await json('redirects/data.json')
   }

@@ -522,7 +522,7 @@ if (!mv2Only) {
     }
   }
 
-  fs.writeFileSync(path.join(rulesetsDir, 'manifest.json'), JSON.stringify(manifestMap, null, 2))
+  fs.writeFileSync(path.join(rulesetsDir, 'index.json'), JSON.stringify(manifestMap, null, 2))
 
   // Write only the redirect resources actually referenced (plus common stubs for custom filters)
   for (const common of ['noop.js', 'noop.txt', 'noop.css', 'noop.html', '1x1.gif', 'empty', 'noop-1s.mp4', 'noop-0.1s.mp3']) {

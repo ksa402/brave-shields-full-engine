@@ -294,6 +294,7 @@ ok('every language is complete')
   const m = JSON.parse(read('manifest.json')); const self = JSON.parse(fs.readFileSync(path.join(root, 'dist', 'plus-chromium-mv3', 'manifest.json'), 'utf8'))
   assert.deepEqual([m.name, m.version, m.update_url, m.key], ['Shields Plus', self.version + '.1', undefined, undefined])
   assert.ok(m.description.length <= 132, 'the store cuts a longer description')
+  assert.deepEqual(fs.readdirSync(dir, { recursive: true }).filter((f) => path.basename(f).toLowerCase() === 'manifest.json'), ['manifest.json'], 'the store refuses a second one')
   assert.deepEqual(m.permissions, self.permissions.filter((p) => p !== 'declarativeNetRequestFeedback'))
   const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(js|html)$/.test(f.name)).map((f) => path.join(f.parentPath, f.name))
   for (const f of files) {
