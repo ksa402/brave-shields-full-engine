@@ -89,7 +89,8 @@ export function looksLikeList (text) {
 // reviewed. A list's scriptlet rules only name one of the packaged scripts, but which
 // runs where counts too: there, a downloaded list keeps the scriptlet rules that the
 // package has for it, and brings none of its own.
-const SCRIPT_RULE = /##\+js\(/
+// The engine takes #?# as well. An exception (#@#) only stops a script, so it may stay.
+const SCRIPT_RULE = /#\??#\+js\(/
 export const withPackagedScripts = (downloaded, packaged = '') => [
   ...downloaded.split('\n').filter((l) => !SCRIPT_RULE.test(l)),
   ...packaged.split(/\r?\n/).filter((l) => SCRIPT_RULE.test(l))

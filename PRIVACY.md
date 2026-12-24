@@ -22,6 +22,7 @@ You can remove everything by uninstalling the extension.
 | The sources of your filter lists, for example EasyList, uBlock Origin and GitHub | Every 24 hours, or as you set it | Your IP address, like any download |
 | Brave's rule files on GitHub | Along with the lists | Your IP address |
 | This project's releases on GitHub. Not in the versions from the Chrome Web Store and Firefox Add-ons | Once a day, can be turned off | Your IP address |
+| This project's list of updates on GitHub, only if you installed a `.crx` or `.xpi` file from GitHub. Your browser asks, not the extension | As often as your browser looks for updates | Your IP address, and what your browser adds, such as the version you have |
 | Your own DNS server, for the real names behind hosts on a page. Only in Firefox and Helium | While pages load | The names your browser asks it for as well |
 | Web3Forms, for a report about a site | Only when you press **Send** | See below, and your IP address |
 

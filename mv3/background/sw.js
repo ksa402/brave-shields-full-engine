@@ -211,10 +211,12 @@ if (hasRuleDebug) {
 } else {
   // Older versions left the badge to Chrome
   chrome.declarativeNetRequest.setExtensionActionOptions?.({ displayActionCountAsBadgeText: false }).catch(() => {})
-  const count = async (d) => { await ensureReady(); record(d.tabId, 'ads', d.url) }
+  // Another extension's blocking looks the same, so at least not where ours is off
+  const count = async (d) => { await ensureReady(); if (settings.forHost(hostOf(tabs.topOf(d))).shields) record(d.tabId, 'ads', d.url) }
+  const own = [chrome.runtime.getURL(''), 'data:']
   const all = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
   chrome.webRequest.onErrorOccurred.addListener((d) => { if (d.error === 'net::ERR_BLOCKED_BY_CLIENT') count(d) }, all)
-  chrome.webRequest.onBeforeRedirect.addListener((d) => { if (d.type !== 'main_frame' && /^(chrome-extension|data):/.test(d.redirectUrl)) count(d) }, all)
+  chrome.webRequest.onBeforeRedirect.addListener((d) => { if (d.type !== 'main_frame' && own.some((x) => d.redirectUrl.startsWith(x))) count(d) }, all)
 }
 chrome.action.setBadgeBackgroundColor({ color: '#5f5f5f' })
 

@@ -1,6 +1,6 @@
 // The "Updates" card on the settings page.
 import { t, lang, send } from '../ui/i18n.js'
-import { RELEASES } from '../shared/updater.js'
+import { RELEASES, isCrx } from '../shared/updater.js'
 import { PACKAGE } from '../shared/package.js'
 
 const $ = (id) => document.getElementById(id)
@@ -14,7 +14,7 @@ function render (state) {
   $('updateChecked').textContent = state.checkedAt ? `${t('updateChecked')}: ${new Date(state.checkedAt).toLocaleString(lang)}` : ''
   $('downloadUpdate').hidden = $('updateNotes').hidden = !release
   if (release) { $('updateNotes').href = release.page; $('downloadUpdate').href = release.url }
-  $('updateHelp').hidden = !release || PACKAGE.endsWith('firefox') // Firefox installs the download itself
+  $('updateHelp').hidden = !release || PACKAGE.endsWith('firefox') || isCrx() // the browser installs these itself
   $('updateHelp').textContent = t('updateManual')
 }
 

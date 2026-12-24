@@ -306,7 +306,7 @@ ok('every language is complete')
   for (const r of JSON.parse(read('data/resources.json'))) assert.ok(!/\beval\s*\(|new Function/.test(Buffer.from(r.content || '', 'base64').toString()), r.name)
   assert.ok(!/twitchAdblock/.test(read('options/options.html')) && !fs.existsSync(path.join(dir, 'twitch')))
   const { withPackagedScripts } = await imp('background/lists.js')
-  assert.equal(withPackagedScripts('||a.com^\nb.com##+js(new, x)\nb.com##.ad\nb.com#@#+js(old)', '||old.com^\r\nb.com##+js(old)'), '||a.com^\nb.com##.ad\nb.com#@#+js(old)\nb.com##+js(old)')
+  assert.equal(withPackagedScripts('||a.com^\nb.com##+js(new, x)\nb.com#?#+js(new, x)\nb.com##.ad\nb.com#@#+js(old)', '||old.com^\r\nb.com##+js(old)'), '||a.com^\nb.com##.ad\nb.com#@#+js(old)\nb.com##+js(old)')
   ok('Chrome Web Store package: all code is in it and readable, and downloaded lists bring no scripts')
 }
 {
@@ -319,6 +319,39 @@ ok('every language is complete')
   assert.ok(crypto.verify('sha256', Buffer.concat([Buffer.from('CRX3 SignedData\0'), len, data, zip]), publicKey, sig))
   assert.match(id, /^[a-p]{32}$/); assert.equal(crx(Buffer.from('next version'), pem).id, id)
   ok('.crx files: signed, and the same key keeps the extension\'s id')
+  // an update must only ever lead to the same package
+  const { withUpdateUrl, updateUrl, updatesXml } = await import('../crx.mjs')
+  const zlib = await import('node:zlib')
+  const parts = [['a.js', 'one'.repeat(50), 8], ['manifest.json', '{"name":"x"}', 0], ['b/manifest.json', '{}', 0]].map(([name, text, method]) => {
+    const raw = Buffer.from(text); const data = method ? zlib.deflateRawSync(raw) : raw; const head = Buffer.alloc(30); head.writeUInt32LE(0x04034b50); head.writeUInt16LE(method, 8)
+    head.writeUInt32LE(zlib.crc32(raw), 14); head.writeUInt32LE(data.length, 18); head.writeUInt32LE(raw.length, 22); head.writeUInt16LE(name.length, 26)
+    return { name, head, file: Buffer.concat([head, Buffer.from(name), data]) }
+  })
+  let at = 0
+  const list = Buffer.concat(parts.map(({ name, head, file }) => { const c = Buffer.alloc(46); c.writeUInt32LE(0x02014b50); head.copy(c, 6, 4, 30); c.writeUInt32LE(at, 42); at += file.length; return Buffer.concat([c, Buffer.from(name)]) }))
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50); end.writeUInt16LE(3, 8); end.writeUInt16LE(3, 10); end.writeUInt32LE(list.length, 12); end.writeUInt32LE(at, 16)
+  const unzip = (z) => { // through its central directory, as a browser reads it
+    const e = z.length - 22; const out = {}; let p = z.readUInt32LE(e + 16)
+    for (let i = 0; i < z.readUInt16LE(e + 10); i++) {
+      const n = z.readUInt16LE(p + 28); const o = z.readUInt32LE(p + 42); const from = o + 30 + z.readUInt16LE(o + 26); const data = z.subarray(from, from + z.readUInt32LE(p + 20))
+      const text = z.readUInt16LE(p + 10) ? zlib.inflateRawSync(data) : data
+      assert.deepEqual([zlib.crc32(text), text.length, ...[14, 18, 22].map((x) => z.readUInt32LE(o + x))], [z.readUInt32LE(p + 16), z.readUInt32LE(p + 24), ...[16, 20, 24].map((x) => z.readUInt32LE(p + x))])
+      out[z.toString('utf8', p + 46, p + 46 + n)] = text.toString(); p += 46 + n
+    }
+    assert.equal(p, e); return out
+  }
+  const made = unzip(withUpdateUrl(Buffer.concat([...parts.map((x) => x.file), list, end]), 'https://x.example/u.xml'))
+  assert.deepEqual([made['a.js'], JSON.parse(made['manifest.json']), made['b/manifest.json']], ['one'.repeat(50), { name: 'x', update_url: 'https://x.example/u.xml' }, '{}'])
+  assert.ok(updateUrl('shields-plus-chromium-mv2.zip').endsWith('/main/chromium/updates-mv2.xml') && updateUrl('shields-plus-chromium-mv3.zip').endsWith('/main/chromium/updates-mv3.xml'))
+  assert.match(updatesXml('9.0.0', [{ id: 'a'.repeat(32), name: 'shields-plus-chromium-mv2.crx', hash: 'f' }]), /appid="a{32}">\s+<updatecheck codebase="https:[^"]+\/v9\.0\.0\/shields-plus-chromium-mv2\.crx" version="9\.0\.0" hash_sha256="f"/)
+  for (const mv of ['mv2', 'mv3']) {
+    const file = path.join(root, 'chromium', `updates-${mv}.xml`)
+    if (!fs.existsSync(file)) continue // written with the first release that has them
+    const apps = [...fs.readFileSync(file, 'utf8').matchAll(/appid="([a-p]{32})">\s+<updatecheck codebase="([^"]+)" version="([\d.]+)"/g)]
+    assert.deepEqual(apps.map(([, id, url, v]) => [id, url.endsWith(`/v${v}/shields-${id.startsWith('l') ? 'plus' : 'brave'}-chromium-${mv}.crx`)]), [['dfiiieckakffdbbfmpekpkogebcjpenn', true], ['lcjhpmhnaaneikngndeeebihehiihbmc', true]])
+  }
+  for (const d of fs.readdirSync(path.join(root, 'dist'))) if (/chromium/.test(d)) assert.equal(JSON.parse(fs.readFileSync(path.join(root, 'dist', d, 'manifest.json'), 'utf8')).update_url, undefined)
+  ok('.crx files: the browser finds updates, each package only its own')
 }
 
 // --- Google Search clean-up
@@ -434,6 +467,8 @@ assert.equal(U.pickRelease({ ...rel(), prerelease: true }), null)
 assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.zip' }), 'plus-firefox'), null)
 assert.equal(U.pickRelease(rel({ name: 'shields-plus-firefox.xpi' }), 'plus-firefox').name, 'shields-plus-firefox.xpi')
 for (const e of ['plus', 'brave']) for (const { updates } of Object.values(JSON.parse(fs.readFileSync(path.join(root, `firefox/updates-${e}.json`), 'utf8')).addons)) for (const u of updates) assert.ok(u.update_link.endsWith(`/v${u.version}/shields-${e}-firefox.xpi`) && /^sha256:[0-9a-f]{64}$/.test(u.update_hash))
+assert.equal(U.pickRelease(rel(), undefined, true), null, 'no .crx file yet')
+assert.equal(U.pickRelease(rel({ name: 'shields-plus-chromium-mv3.crx' }), undefined, true).name, 'shields-plus-chromium-mv3.crx')
 const realFetch = globalThis.fetch
 // without GitHub's API
 const gh = 'https://github.com/ksa402/brave-shields-full-engine/releases/'

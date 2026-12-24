@@ -87,6 +87,8 @@ The release workflow must keep the file names `shields-<edition>-<package>.zip`.
 
 Firefox updates signed packages by itself, from `firefox/updates-<edition>.json` (`update_url` in the manifest). After Mozilla has signed a version, `tools/firefox-signed.mjs` adds the `.xpi` files to the release and updates those files and the README.
 
+Chromium browsers that accept `.crx` files update those by themselves too. After a release, `tools/crx.mjs` makes the files from its zips, adds `update_url` to their manifest (the zips have none) and writes `chromium/updates-mv2.xml` and `chromium/updates-mv3.xml`. There are two because both packages of an edition share one key, and so one id.
+
 `dist/plus-firefox-store` is the package for addons.mozilla.org. The store updates it, so it has no `update_url` and none of the code that looks for releases on GitHub. Its version has a fourth number (`0.8.9.1`), because Mozilla counts it as the same add-on as the signed GitHub package and takes each number once. It isn't part of GitHub releases.
 
 ## Forget me

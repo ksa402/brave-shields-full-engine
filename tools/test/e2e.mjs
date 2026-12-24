@@ -391,7 +391,19 @@ try {
   check('... but keeps GPC', hit('cdn.example')[0]?.headers['sec-gpc'] === '1')
   await site('news.example', { shields: false, adblock: 'standard' }); await p.close(); p = await open('https://news.example/ads')
   check('Shields down: nothing blocked, no GPC', await until(() => hit('doubleclick').length === 1 && hit('cdn.example').length === 1, 5000) && !hit('cdn.example')[0].headers['sec-gpc'], seen.map((r) => [r.url, r.headers['sec-gpc']]))
-  await p.close(); await reset()
+  await p.close()
+  if (pkg === 'chromium-store') {
+    // this package can't ask Chrome who blocked something: another blocker isn't ours to count
+    const other = path.join(tmp, 'other'); fs.mkdirSync(other)
+    fs.writeFileSync(path.join(other, 'manifest.json'), JSON.stringify({ manifest_version: 3, name: 'other blocker', version: '1', permissions: ['declarativeNetRequest'], declarative_net_request: { rule_resources: [{ id: 'r', enabled: true, path: 'r.json' }] } }))
+    fs.writeFileSync(path.join(other, 'r.json'), JSON.stringify([{ id: 1, action: { type: 'block' }, condition: { urlFilter: '||cdn.example^' } }]))
+    const { id: blocker } = await cdp('Extensions.loadUnpacked', { path: other })
+    p = await open('https://news.example/ads')
+    const tabId = await ui.run('chrome.tabs.query({url: "https://news.example/ads"}).then((t) => t[0].id)')
+    check('... and nothing counted that another extension blocks', !hit('cdn.example').length && !(await msg({ type: 'getTabState', tabId })).blocked.length, seen.map((r) => r.url))
+    await p.close(); await cdp('Extensions.uninstall', { id: blocker })
+  }
+  await reset()
 
   p = await open('https://www.youtube.com/ads')
   check("YouTube's own ad scripts are always blocked, as in Brave", !hit('www.youtube.com' + FP_PATH).length && hit('cdn.example').length === 1, FP_PATH)

@@ -36,10 +36,10 @@ Click a button to download the latest version.
 
 **Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
 
-Which file? Take the ZIP for Chrome, Edge, Opera and Vivaldi, the CRX for Helium and browsers like it, and the XPI for Firefox.
+Which file? Take the ZIP for Chrome, Edge, Opera and Vivaldi, the CRX for browsers like Helium, and the XPI for Firefox.
 
 - **ZIP**: unzip it and load the folder. Works in every Chromium browser.
-- **CRX**: installs directly, in Chromium browsers that accept it, such as Helium.
+- **CRX**: installs directly, in browsers like Helium. They then update it by themselves, except ungoogled-chromium.
 - **XPI**: installs directly in Firefox. It's signed by Mozilla. Firefox's ZIP is the same without the signature, for testing: Firefox only loads it until it's closed.
 
 > [!NOTE]
@@ -82,7 +82,8 @@ New versions reach the store later. While the number there is lower, take the on
 
 The extension looks for a new version on GitHub once a day and shows it in its panel. Click it to go to the download on GitHub. You can turn the check off in the settings.
 
-- **Chromium browsers:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If you installed the `.crx` file, drag the new one onto that page instead. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
+- **Chromium browsers, with the zip:** download the new one, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
+- **Chromium browsers, with the `.crx` file:** browsers like Helium update it by themselves from 0.10.4 on, when they next look for updates. The **Update** button on `chrome://extensions`, in developer mode, does it right away. An older version needs the new file once: drag it onto that page, and your settings are kept. ungoogled-chromium doesn't look for updates, so there you do that for every version.
 - **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. A copy from Firefox Add-ons gets its updates from there instead. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
@@ -276,7 +277,8 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 - **Popups are closed, not prevented**, so an ad tab can flash briefly.
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
-- Not on the Chrome Web Store, so in Chromium browsers a new version needs your click.
+- **Opera** keeps extensions away from search results. For the Google Search options, open the extension's details and turn on **Allow access to search page results**.
+- Not on the Chrome Web Store, so in Chromium browsers a copy from the zip needs your click for a new version.
 
 ## Building
 

@@ -5,12 +5,16 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ## [Unreleased]
 
+## [0.10.4] - 2026-12-24
+
 ### Added
 - A package for the Chrome Web Store. It leaves out Twitch ad blocking, whose script runs changed code from Twitch in a way the store doesn't allow, and it takes no scriptlet rules from downloaded lists. The GitHub packages keep both.
 - A [privacy policy](PRIVACY.md).
+- Installed from a `.crx` file, browsers like Helium update the extension by themselves from this version on, as Firefox does ([#2](https://github.com/ksa402/brave-shields-full-engine/issues/2)). A copy of 0.10.3 needs this version's file once.
 
 ### Fixed
 - Chrome (MV3), installed from a `.crx` file: the panel counts what was blocked, and lists it. It stayed at 0.
+- Installed from a `.crx` file, the link to a new version leads to that file, not to the zip.
 
 ## [0.10.3] - 2026-12-24
 
@@ -373,6 +377,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.10.4]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.4
 [0.10.3]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.3
 [0.10.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.2
 [0.10.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.1
