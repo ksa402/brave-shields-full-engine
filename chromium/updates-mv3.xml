@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<gupdate xmlns="http://www.google.com/update2/response" protocol="2.0">
+  <app appid="dfiiieckakffdbbfmpekpkogebcjpenn">
+    <updatecheck codebase="https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.4/shields-brave-chromium-mv3.crx" version="0.10.4" hash_sha256="8e9f25a685be8cdaad930e9722c37d8891a4a571cc3f9dcec2e4159a1437b38e"/>
+  </app>
+  <app appid="lcjhpmhnaaneikngndeeebihehiihbmc">
+    <updatecheck codebase="https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.4/shields-plus-chromium-mv3.crx" version="0.10.4" hash_sha256="97a3878aa722dae4d1627e7d7e758e015fa08eb96371e3487c4544f51a4f8892"/>
+  </app>
+</gupdate>
