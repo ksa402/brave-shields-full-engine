@@ -32,9 +32,14 @@ Click a button to download the latest version.
 |---|:---:|:---:|
 | **Chrome, Edge, Opera, Vivaldi**<br>and most other Chromium browsers | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.zip) |
 | **[Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium)**<br>Chromium browsers that still run Manifest V2 | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.zip) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.zip) |
-| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.2/shields-brave-firefox.xpi) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.2/shields-plus-firefox.xpi) |
+| **Firefox** 128 or newer<br>and browsers based on it | [![Download Brave edition](https://img.shields.io/badge/Download-Brave-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.3/shields-brave-firefox.xpi) | [![Download Plus edition](https://img.shields.io/badge/Download-Plus-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.3/shields-plus-firefox.xpi) |
 
 **Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
+
+**Prefer a `.crx` file?** Some Chromium browsers, such as Helium, install one directly: Manifest V3 ([Brave](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.crx), [Plus](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.crx)) or Manifest V2 ([Brave](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.crx), [Plus](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.crx)).
+
+> [!NOTE]
+> **Google Chrome may refuse the `.crx` file, or turn the extension off after installing it**, because it isn't in the Chrome Web Store yet. I'm working on getting it there, and it may come with one of the next updates. Until then, use the zip in Chrome, with **Load unpacked**.
 
 The packages are tested automatically in Chrome, Edge, Helium and Firefox. The other browsers are built on the same Chromium but aren't tested one by one. The first package needs Chromium 128 or newer, the second 110.
 
@@ -49,6 +54,8 @@ Turn off any other content blocker first, then use the [download](#download) for
 1. Unzip it to a folder you'll keep, for example in Documents.
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the folder that contains `manifest.json`.
+
+With a `.crx` file, in a browser that accepts it: open `chrome://extensions`, turn on **Developer mode** and drag the file onto the page. To the browser it's another extension than the unpacked one, so remove that one first. Its settings don't come along: in Plus you can export them and import them again.
 
 **Firefox**
 
@@ -71,7 +78,7 @@ New versions reach the store later. While the number there is lower, take the on
 
 The extension looks for a new version on GitHub once a day and shows it in its panel. Click it to go to the download on GitHub. You can turn the check off in the settings.
 
-- **Chromium browsers:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
+- **Chromium browsers:** download the zip, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If you installed the `.crx` file, drag the new one onto that page instead. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
 - **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. A copy from Firefox Add-ons gets its updates from there instead. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
