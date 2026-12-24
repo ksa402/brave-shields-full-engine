@@ -3,6 +3,15 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+- A package for the Chrome Web Store. It leaves out Twitch ad blocking, whose script runs changed code from Twitch in a way the store doesn't allow, and it takes no scriptlet rules from downloaded lists. The GitHub packages keep both.
+- A [privacy policy](PRIVACY.md).
+
+### Fixed
+- Chrome (MV3), installed from a `.crx` file: the panel counts what was blocked, and lists it. It stayed at 0.
+
 ## [0.10.3] - 2026-12-24
 
 ### Security

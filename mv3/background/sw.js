@@ -192,14 +192,13 @@ function scheduleBadge (tabId) {
     if (!t) return
     const s = settings.forHost(t.host)
     chrome.action.setIcon({ tabId, path: s.shields ? ICON_ON : ICON_OFF }, () => void chrome.runtime.lastError)
-    if (hasRuleDebug) {
-      const n = t.stats.ads + t.stats.popups
-      chrome.action.setBadgeText({ tabId, text: s.shields && n ? String(n > 999 ? '999+' : n) : '' }, () => void chrome.runtime.lastError)
-    }
+    const n = t.stats.ads + t.stats.popups
+    chrome.action.setBadgeText({ tabId, text: s.shields && n ? String(n > 999 ? '999+' : n) : '' }, () => void chrome.runtime.lastError)
   }, 250))
 }
 
-// Track DNR-blocked subresources (available in unpacked / developer mode)
+// Count what Chrome's rules block. It only tells an extension loaded from a folder which
+// rule that was. One from a store or a .crx sees that the request failed.
 if (hasRuleDebug) {
   chrome.declarativeNetRequest.onRuleMatchedDebug.addListener(async (info) => {
     await ensureReady()
@@ -209,8 +208,13 @@ if (hasRuleDebug) {
     const tabId = info.request.tabId
     if (tabId >= 0) record(tabId, 'ads', info.request.url)
   })
-} else if (chrome.declarativeNetRequest.setExtensionActionOptions) {
-  chrome.declarativeNetRequest.setExtensionActionOptions({ displayActionCountAsBadgeText: true }).catch(() => {})
+} else {
+  // Older versions left the badge to Chrome
+  chrome.declarativeNetRequest.setExtensionActionOptions?.({ displayActionCountAsBadgeText: false }).catch(() => {})
+  const count = async (d) => { await ensureReady(); record(d.tabId, 'ads', d.url) }
+  const all = { urls: ['http://*/*', 'https://*/*', 'ws://*/*', 'wss://*/*'] }
+  chrome.webRequest.onErrorOccurred.addListener((d) => { if (d.error === 'net::ERR_BLOCKED_BY_CLIENT') count(d) }, all)
+  chrome.webRequest.onBeforeRedirect.addListener((d) => { if (d.type !== 'main_frame' && /^(chrome-extension|data):/.test(d.redirectUrl)) count(d) }, all)
 }
 chrome.action.setBadgeBackgroundColor({ color: '#5f5f5f' })
 

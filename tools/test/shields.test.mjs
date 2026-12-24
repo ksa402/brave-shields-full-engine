@@ -289,6 +289,36 @@ ok('every language is complete')
   assert.ok(!/id="updates"|updates\.js/.test(fs.readFileSync(path.join(dir, 'options/options.html'), 'utf8')))
   ok('store package: nothing left that updates from GitHub, same permissions')
 }
+{
+  const dir = path.join(root, 'dist', 'plus-chromium-store'); const read = (f) => fs.readFileSync(path.join(dir, f), 'utf8')
+  const m = JSON.parse(read('manifest.json')); const self = JSON.parse(fs.readFileSync(path.join(root, 'dist', 'plus-chromium-mv3', 'manifest.json'), 'utf8'))
+  assert.deepEqual([m.name, m.version, m.update_url, m.key], ['Shields Plus', self.version + '.1', undefined, undefined])
+  assert.ok(m.description.length <= 132, 'the store cuts a longer description')
+  assert.deepEqual(m.permissions, self.permissions.filter((p) => p !== 'declarativeNetRequestFeedback'))
+  const files = fs.readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(js|html)$/.test(f.name)).map((f) => path.join(f.parentPath, f.name))
+  for (const f of files) {
+    const code = fs.readFileSync(f, 'utf8')
+    assert.ok(!/api\.github\.com|releases\/(latest|download)|\beval\s*\(|new Function/.test(code), f)
+    assert.ok(!/<script[^>]+src="(https?:)?\/\//.test(code), f)
+    for (const [, to] of code.matchAll(/(?:^|\n)\s*import[^'"\n]*['"](\.[^'"]+)['"]/g)) assert.ok(fs.existsSync(path.join(path.dirname(f), to)), `${f}: ${to}`)
+  }
+  for (const r of JSON.parse(read('data/resources.json'))) assert.ok(!/\beval\s*\(|new Function/.test(Buffer.from(r.content || '', 'base64').toString()), r.name)
+  assert.ok(!/twitchAdblock/.test(read('options/options.html')) && !fs.existsSync(path.join(dir, 'twitch')))
+  const { withPackagedScripts } = await imp('background/lists.js')
+  assert.equal(withPackagedScripts('||a.com^\nb.com##+js(new, x)\nb.com##.ad\nb.com#@#+js(old)', '||old.com^\r\nb.com##+js(old)'), '||a.com^\nb.com##.ad\nb.com#@#+js(old)\nb.com##+js(old)')
+  ok('Chrome Web Store package: all code is in it and readable, and downloaded lists bring no scripts')
+}
+{
+  const { crx } = await import('../crx.mjs'); const crypto = await import('node:crypto')
+  const { privateKey, publicKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }); const zip = Buffer.from('PK stands for the package')
+  const pem = privateKey.export({ type: 'pkcs8', format: 'pem' }); const { file, id } = crx(zip, pem)
+  const size = file.readUInt32LE(8); const header = file.subarray(12, 12 + size); const der = publicKey.export({ type: 'spki', format: 'der' })
+  assert.equal(file.subarray(0, 4).toString() + file.readUInt32LE(4), 'Cr243'); assert.ok(file.subarray(12 + size).equals(zip) && header.includes(der))
+  const sig = header.subarray(header.indexOf(der) + der.length + 3).subarray(0, 256); const data = header.subarray(-18); const len = Buffer.alloc(4); len.writeUInt32LE(18)
+  assert.ok(crypto.verify('sha256', Buffer.concat([Buffer.from('CRX3 SignedData\0'), len, data, zip]), publicKey, sig))
+  assert.match(id, /^[a-p]{32}$/); assert.equal(crx(Buffer.from('next version'), pem).id, id)
+  ok('.crx files: signed, and the same key keeps the extension\'s id')
+}
 
 // --- Google Search clean-up
 const { googleCss } = await imp('shared/google.js')

@@ -4,6 +4,7 @@
 //   node tools/test/e2e.mjs chromium-mv3 "<path to Chrome>"
 //   node tools/test/e2e.mjs chromium-mv2 "<path to an MV2-capable Chromium browser>"
 //   node tools/test/e2e.mjs firefox "<path to Firefox>"
+// chromium-store and firefox-store test the packages for the stores.
 // Add "brave" as a third argument to test the plain edition.
 import { spawn, execFileSync } from 'node:child_process'
 import http from 'node:http'
@@ -14,9 +15,9 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const [pkg, browser, edition = 'plus'] = process.argv.slice(2)
-const mode = pkg.replace('chromium-', '')
-const store = pkg === 'firefox-store'
-const ff = mode === 'firefox' || store
+const store = pkg.endsWith('-store')
+const mode = pkg === 'chromium-store' ? 'mv3' : pkg.replace('chromium-', '')
+const ff = pkg.startsWith('firefox')
 const plus = edition === 'plus'
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shields-e2e-'))
@@ -846,14 +847,20 @@ try {
     check('lists update every 24 hours by default', await until(() => o.run('document.getElementById("listUpdateHours").value === "24"')))
     await o.run('(() => { const s = document.getElementById("listUpdateHours"); s.value = "6"; s.dispatchEvent(new Event("change")) })()')
     check('... and another interval is kept', await until(async () => (await msg({ type: 'getOptions' })).global.listUpdateHours === 6))
-    check('settings page offers the update', await until(() => o.run('!document.getElementById("downloadUpdate").hidden && /chrome:/.test(document.getElementById("updateHelp").textContent) && !document.getElementById("updateHelp").hidden')))
-    check('... as a direct download from GitHub', await o.run('document.getElementById("downloadUpdate").href') === found.release.url, found)
+    if (store) check('settings page has nothing about updates from GitHub', await o.run('!document.getElementById("downloadUpdate")'))
+    else {
+      check('settings page offers the update', await until(() => o.run('!document.getElementById("downloadUpdate").hidden && /chrome:/.test(document.getElementById("updateHelp").textContent) && !document.getElementById("updateHelp").hidden')))
+      check('... as a direct download from GitHub', await o.run('document.getElementById("downloadUpdate").href') === found.release.url, found)
+    }
     await o.close()
     const q = await open('https://news.example/ads?secret=1')
     const tid = await ui.run('chrome.tabs.query({}).then((t) => t.find((x) => x.url.includes("secret=1")).id)')
     const pop = await open(`chrome-extension://${id}/popup/popup.html?tab=${tid}`)
-    check('panel shows the update', await until(() => pop.run('!document.getElementById("updateBanner").hidden')))
-    check('... and leads to GitHub', await pop.run('document.getElementById("updateBanner").href') === found.release.page, found)
+    if (store) check('panel shows no update from GitHub', await pop.run('document.getElementById("updateBanner").hidden'))
+    else {
+      check('panel shows the update', await until(() => pop.run('!document.getElementById("updateBanner").hidden')))
+      check('... and leads to GitHub', await pop.run('document.getElementById("updateBanner").href') === found.release.page, found)
+    }
     await pop.run('document.getElementById("report").click(); document.getElementById("reportKind").value = "ad"; document.getElementById("reportForm").requestSubmit(); 1')
     check('report is sent from the panel', await until(() => pop.run('/Sent/.test(document.getElementById("reportResult").textContent)')), await pop.run('document.getElementById("reportResult").textContent'))
     const report = JSON.parse(reports[0] || '{}')

@@ -85,6 +85,16 @@ export function looksLikeList (text) {
   return /^(\ufeff)?(!|\[|#)|\|\||##|\$/m.test(head)
 }
 
+// The Chrome Web Store wants everything that runs in a page to be in the package it has
+// reviewed. A list's scriptlet rules only name one of the packaged scripts, but which
+// runs where counts too: there, a downloaded list keeps the scriptlet rules that the
+// package has for it, and brings none of its own.
+const SCRIPT_RULE = /##\+js\(/
+export const withPackagedScripts = (downloaded, packaged = '') => [
+  ...downloaded.split('\n').filter((l) => !SCRIPT_RULE.test(l)),
+  ...packaged.split(/\r?\n/).filter((l) => SCRIPT_RULE.test(l))
+].join('\n')
+
 const MAX_LIST_BYTES = 30 * 1024 * 1024 // with everything it includes
 const MAX_INCLUDES = 50 // the biggest lists in use need about a dozen
 const TIME_LIMIT = 2 * 60000 // for one file

@@ -10,8 +10,9 @@ import init, { EngineBuilder, Shields, registrable_domain as wasmDomain, same_si
 import { settings, listsDue } from './settings.js'
 import { PopupFilters, withoutSlowRules } from './popups.js'
 import { PLUS } from '../shared/edition.js'
+import { PACKAGE } from '../shared/package.js'
 import { htmlLines, HtmlRules } from './htmlfilter.js'
-import { EXTRA_LISTS, subscriptionEntry, downloadList } from './lists.js'
+import { EXTRA_LISTS, subscriptionEntry, downloadList, withPackagedScripts } from './lists.js'
 
 // Lists that only make sense in Brave for iOS
 const SKIP_LISTS = new Set(['9F38E77A-64AA-4C5F-AF37-727CAE1266FF'])
@@ -186,7 +187,9 @@ class EngineManager {
 
   async download (entry) {
     if (!(entry.sources || []).length) throw new Error(`${entry.title}: no source`)
-    return (await Promise.all(entry.sources.map((src) => downloadList(src.url)))).join('\n')
+    const text = (await Promise.all(entry.sources.map((src) => downloadList(src.url)))).join('\n')
+    if (PACKAGE !== 'plus-chromium-store') return text
+    return withPackagedScripts(text, await this.bundledText(entry).catch(() => ''))
   }
 
   load (opts) {
