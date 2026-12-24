@@ -3,7 +3,7 @@
 All notable changes to this project are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.10.3] - 2026-12-24
 
 ### Security
 - Firefox and Helium: the real names of trackers' servers that were learnt in a private window, or a Firefox container, are kept apart and forgotten with it. A site could have told from the time a request takes.
@@ -364,6 +364,7 @@ First public release.
 - Shields panel and settings page in English and Arabic.
 - Import tool that copies data and the enabled-list set from a local Brave install.
 
+[0.10.3]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.3
 [0.10.2]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.2
 [0.10.1]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.1
 [0.10.0]: https://github.com/ksa402/brave-shields-full-engine/releases/tag/v0.10.0
