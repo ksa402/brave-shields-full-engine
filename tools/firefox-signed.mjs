@@ -30,7 +30,7 @@ gh('release', 'upload', tag, ...files.map((f) => f.file), '--clobber')
 const assets = JSON.parse(gh('release', 'view', tag, '--json', 'assets')).assets
 for (const f of files) if (assets.find((a) => a.name === f.name)?.digest !== 'sha256:' + f.hash) throw new Error(`${f.name}: the upload doesn't match`)
 const notes = gh('release', 'view', tag, '--json', 'body', '--jq', '.body')
-  .replace(/releases\/download\/v[\d.]+\/(shields-(?:plus|brave)-firefox)\.(?:zip|xpi)/g, `releases/download/${tag}/$1.xpi`)
+  .replace(/releases\/download\/v[\d.]+\/(shields-(?:plus|brave)-firefox)\.xpi/g, `releases/download/${tag}/$1.xpi`)
 const tmp = path.join(folder, 'notes.md')
 fs.writeFileSync(tmp, notes)
 gh('release', 'edit', tag, '--notes-file', tmp)
@@ -51,7 +51,7 @@ for (const f of files) {
 
 const readme = path.join(root, 'README.md')
 const text = fs.readFileSync(readme, 'utf8')
-const linked = text.replace(/releases\/(?:latest\/download|download\/v[\d.]+)\/(shields-(?:plus|brave)-firefox)\.(?:zip|xpi)/g, `releases/download/${tag}/$1.xpi`)
+const linked = text.replace(/releases\/(?:latest\/download|download\/v[\d.]+)\/(shields-(?:plus|brave)-firefox)\.xpi/g, `releases/download/${tag}/$1.xpi`)
 if (!linked.includes(`${tag}/shields-plus-firefox.xpi`)) throw new Error('README: no Firefox buttons found')
 fs.writeFileSync(readme, linked)
 console.log(`${tag}: signed Firefox packages published`)
