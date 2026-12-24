@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 ### Added
 - A package for the Chrome Web Store. It leaves out Twitch ad blocking, whose script runs changed code from Twitch in a way the store doesn't allow, and it takes no scriptlet rules from downloaded lists. The GitHub packages keep both.
 - A [privacy policy](PRIVACY.md).
-- Installed from a `.crx` file, browsers like Helium update the extension by themselves from this version on, as Firefox does ([#2](https://github.com/ksa402/brave-shields-full-engine/issues/2)). A copy of 0.10.3 needs this version's file once.
+- Installed from a `.crx` file, some browsers update the extension by themselves from this version on, as Firefox does ([#2](https://github.com/ksa402/brave-shields-full-engine/issues/2)). A copy of 0.10.3 needs this version's file once.
 
 ### Fixed
 - Chrome (MV3), installed from a `.crx` file: the panel counts what was blocked, and lists it. It stayed at 0.

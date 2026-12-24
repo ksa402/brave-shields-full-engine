@@ -36,10 +36,10 @@ Click a button to download the latest version.
 
 **Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
 
-Which file? Take the ZIP for Chrome, Edge, Opera and Vivaldi, the CRX for browsers like Helium, and the XPI for Firefox.
+Which file? Take the ZIP for Chrome, Edge, Opera and Vivaldi, the CRX if your Chromium browser accepts it, and the XPI for Firefox.
 
 - **ZIP**: unzip it and load the folder. Works in every Chromium browser.
-- **CRX**: for browsers like Helium. **Don't just click it:** right-click the button, choose **Save link as**, then drag the saved file onto `chrome://extensions` with **Developer mode** on. A plain click makes the browser install it as if it came from a store, which ends in `CRX_REQUIRED_PROOF_MISSING`. Afterwards the browser updates it by itself, except ungoogled-chromium.
+- **CRX**: for some Chromium browsers. **Don't just click it:** right-click the button, choose **Save link as**, then drag the saved file onto `chrome://extensions` with **Developer mode** on. A plain click makes the browser install it as if it came from a store, which ends in `CRX_REQUIRED_PROOF_MISSING`. Afterwards some browsers update it by themselves.
 - **XPI**: installs directly in Firefox. It's signed by Mozilla. Firefox's ZIP is the same without the signature, for testing: Firefox only loads it until it's closed.
 
 > [!NOTE]
@@ -59,7 +59,7 @@ Turn off any other content blocker first, then use the [download](#download) for
 2. Open `chrome://extensions` and turn on **Developer mode**.
 3. Click **Load unpacked** and select the folder that contains `manifest.json`.
 
-With a `.crx` file, in browsers like Helium:
+With a `.crx` file, in some Chromium browsers:
 
 1. Right-click the CRX button above and choose **Save link as**. A plain click makes the browser try to install the file by itself, which fails with `CRX_REQUIRED_PROOF_MISSING`.
 2. Open `chrome://extensions` and turn on **Developer mode**.
@@ -89,7 +89,7 @@ New versions reach the store later. While the number there is lower, take the on
 The extension looks for a new version on GitHub once a day and shows it in its panel. Click it to go to the download on GitHub. You can turn the check off in the settings.
 
 - **Chromium browsers, with the zip:** download the new one, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
-- **Chromium browsers, with the `.crx` file:** browsers like Helium update it by themselves from 0.10.4 on, when they next look for updates. The **Update** button on `chrome://extensions`, in developer mode, does it right away. An older version needs the new file once: save it and drag it onto that page, and your settings are kept. ungoogled-chromium doesn't look for updates, so there you do that for every version.
+- **Chromium browsers, with the `.crx` file:** some browsers update it by themselves from 0.10.4 on, when they next look for updates. The **Update** button on `chrome://extensions`, in developer mode, does it right away. An older version needs the new file once: save it and drag it onto that page, and your settings are kept. Others, such as ungoogled-chromium, don't look for updates, so there you do that for every version.
 - **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. A copy from Firefox Add-ons gets its updates from there instead. If you loaded an older version from a zip, install the signed one once.
 
 Filter lists don't wait for this. They update on their own every 24 hours. In the settings you can make that 1, 6 or 12 hours, or update them right away.
