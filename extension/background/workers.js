@@ -44,11 +44,11 @@ export function watchWorkerFiles (frameConfig) {
     const body = chrome.webRequest.filterResponseData(d.requestId)
     const chunks = []
     let size = 0
-    let passing = false
+    let state = 'reading' // then 'waiting' for the settings, then 'through'
     let stopped = false
     // Our code, then what has come of the file. A worker must start even if this fails
     const pass = async () => {
-      passing = true
+      state = 'waiting'
       try {
         const cfg = await config
         if (cfg?.shields && (cfg.farbling || cfg.gpc || cfg.forceEnglish)) {
@@ -56,27 +56,29 @@ export function watchWorkerFiles (frameConfig) {
           body.write(new TextEncoder().encode(withProtection(text, codeFor(cfg), limited)))
         }
       } catch (e) { console.warn('Shields: worker left as it is:', e) }
-      for (const c of chunks.splice(0)) body.write(c)
-    }
-    // Firefox wants close() once the file has ended, disconnect() before that. The tab can
-    // be gone by now: then all of these fail, and nobody is waiting for the worker
-    const end = async () => {
       try {
-        await pass()
+        for (const c of chunks.splice(0)) body.write(c)
+        state = 'through'
         if (stopped) body.close()
-        else body.disconnect()
-      } catch {}
+        else body.resume()
+      } catch {} // the tab is gone, and nobody waits for the worker
     }
     body.ondata = (e) => {
+      if (state === 'through') {
+        // Not right after suspend(): Firefox can lose the rest of the file then
+        try { body.write(e.data); body.disconnect() } catch {}
+        return
+      }
       chunks.push(e.data)
       size += e.data.byteLength
-      if (passing || size <= MAX_BYTES) return
+      if (state === 'waiting' || size <= MAX_BYTES) return
       try { body.suspend() } catch {} // the rest waits in the network, not here
-      end()
+      pass()
     }
     body.onstop = () => {
       stopped = true
-      if (!passing) end()
+      if (state === 'reading') pass()
+      else if (state === 'through') try { body.close() } catch {}
     }
   }, filter, ['blocking', 'responseHeaders'])
   for (const done of ['onCompleted', 'onErrorOccurred']) chrome.webRequest[done].addListener((d) => { files.delete(d.requestId) }, filter)

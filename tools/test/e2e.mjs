@@ -436,6 +436,15 @@ try {
   await until(() => p.run('Object.keys(window.told).length === 8'), 8000)
   const w = await p.run('({ page: window.look(), told: window.told })')
   const kinds = ['blob', 'module', 'data', 'file', 'fileModule', 'words', 'big']
+  if (ff) { // Firefox used to lose the end of one large file in ten
+    let started = 0
+    for (let i = 0; i < 8; i++) {
+      await p.run("(() => { window.big = 0; for (let j = 0; j < 4; j++) new Worker('/worker.js?big').onmessage = () => { window.big++ }; return 1 })()")
+      await until(() => p.run('window.big === 4'), 5000)
+      started += await p.run('window.big')
+    }
+    check('large worker files always arrive whole', started === 32, started)
+  }
   // before the settings arrive: made-up values, like the page's own first script
   // (navigator.connection only goes once the settings are here, for both)
   check('a worker started at once gets no real graphics card, languages or canvas', w.told.atOnce?.gpu === w.page.gpu && w.told.atOnce.noise && w.told.atOnce.languages === w.page.languages, w.told.atOnce)
@@ -819,10 +828,10 @@ try {
   }
 
   // ---- updates and reports
-  const before99 = await msg({ type: 'getUpdate' })
+  const before99 = await msg({ type: 'getUpdate' }) // it also looks by itself, two minutes after the start
   const found = await msg({ type: 'checkUpdate' })
   if (store) check('the store package never asks GitHub for updates', !found.release && !hit('api.github.com').length && !githubAsked, found)
-  else check('new release found on GitHub, for this package', !before99.release && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
+  else check('new release found on GitHub, for this package', (!before99.release || before99.checkedAt > 0) && found.release?.version === '99.0.0' && found.release.name.includes(`${edition}-${pkg}`), found)
   if (!store) {
     githubLimit = true
     const limited = await msg({ type: 'checkUpdate' })

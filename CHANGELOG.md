@@ -10,6 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 - The check for style sheets that load something also sees an escape that ends in a Windows line break.
 
 ### Fixed
+- Firefox: about one in ten worker files over 2 MB didn't start, since 0.10.2.
 - Firefox: a worker file whose tab closes while it loads no longer causes an error.
 
 ## [0.10.2] - 2026-12-23

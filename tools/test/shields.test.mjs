@@ -172,10 +172,10 @@ for (const x of ['// please import data from "the page"', '/* import a from "a" 
 }
 {
   // A worker's file as Firefox hands it over. gone: the tab is closed, so nothing can be written
-  const play = async (events, { gone = false } = {}) => {
+  const play = async (events, { gone = false, later = [] } = {}) => {
     const on = {}; const calls = []; const old = chrome.webRequest
     const act = (name) => (x) => { calls.push(name); if (gone && name !== 'suspend') throw new Error('Invalid state') }
-    const body = Object.fromEntries(['write', 'suspend', 'close', 'disconnect'].map((n) => [n, act(n)]))
+    const body = Object.fromEntries(['write', 'suspend', 'resume', 'close', 'disconnect'].map((n) => [n, act(n)]))
     const event = (name) => ({ addListener: (f) => { on[name] = f } })
     chrome.webRequest = { filterResponseData: () => body, onBeforeSendHeaders: event('send'), onHeadersReceived: event('got'), onCompleted: event('done'), onErrorOccurred: event('failed') }
     let settle; const cfg = new Promise((resolve) => { settle = resolve })
@@ -183,17 +183,21 @@ for (const x of ['// please import data from "the page"', '/* import a from "a" 
     on.send({ requestId: 1, requestHeaders: [{ name: 'Sec-Fetch-Dest', value: 'worker' }] })
     on.got({ requestId: 1, statusCode: 200, tabId: 1, frameId: 0, documentUrl: 'https://a.com/', responseHeaders: [] })
     chrome.webRequest = old
-    for (const e of events) e === 'stop' ? body.onstop() : body.ondata({ data: new Uint8Array(e) })
+    const send = (list) => { for (const e of list) e === 'stop' ? body.onstop() : body.ondata({ data: new Uint8Array(e) }) }
+    send(events)
     settle({ shields: true, gpc: true })
     await new Promise((resolve) => setTimeout(resolve, 60))
+    send(later)
     return calls.join(' ')
   }
   const lost = []; const note = (e) => lost.push(e); process.on('unhandledRejection', note)
   const big = 3 * 1024 * 1024
   assert.equal(await play([10, 'stop']), 'write write close')
-  assert.equal(await play([big]), 'suspend write write disconnect')
+  // Never let go of right after suspend(): Firefox loses the rest of some files then
+  assert.equal(await play([big], { later: [10] }), 'suspend write write resume write disconnect')
+  assert.equal(await play([big], { later: ['stop'] }), 'suspend write write resume close')
   assert.equal(await play([big, 'stop']), 'suspend write write close')
-  await play([10, 'stop'], { gone: true }); await play([big], { gone: true })
+  await play([10, 'stop'], { gone: true }); await play([big], { gone: true, later: [10, 'stop'] })
   process.off('unhandledRejection', note); assert.deepEqual(lost, [])
   ok('a worker file is ended the way Firefox wants, also when its tab closes early')
 }
