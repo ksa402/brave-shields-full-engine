@@ -30,20 +30,22 @@ Click a button to download the latest version.
 
 | Your browser | Brave edition<br>only what Brave Shields does | Plus edition<br>with extras |
 |---|:---:|:---:|
-| **Chrome, Edge, Opera, Vivaldi**<br>and most other Chromium browsers | [![Brave edition, ZIP file](https://img.shields.io/badge/Brave-ZIP-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.zip)<br>[![Brave edition, CRX file](https://img.shields.io/badge/Brave-CRX-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.crx) | [![Plus edition, ZIP file](https://img.shields.io/badge/Plus-ZIP-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.zip)<br>[![Plus edition, CRX file](https://img.shields.io/badge/Plus-CRX-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.crx) |
+| **Chrome, Edge, Opera, Vivaldi**<br>and most other Chromium browsers | [![Brave edition, ZIP file](https://img.shields.io/badge/Brave-ZIP-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.zip)<br>[![Brave edition, CRX file](https://img.shields.io/badge/Brave-CRX-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv3.crx) | [![Plus edition, on the Chrome Web Store](https://img.shields.io/badge/Plus-CHROME_WEB_STORE-fb542b?style=for-the-badge)](https://chromewebstore.google.com/detail/shields-plus/jojbjklliagbenlkokfjmdaodcjoocjj)<br>[![Plus edition, ZIP file](https://img.shields.io/badge/Plus-ZIP-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.zip)<br>[![Plus edition, CRX file](https://img.shields.io/badge/Plus-CRX-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv3.crx) |
 | **[Helium](https://helium.computer/), [ungoogled-chromium](https://github.com/ungoogled-software/ungoogled-chromium), [Supermium](https://github.com/win32ss/supermium), [Thorium](https://github.com/Alex313031/thorium)**<br>Chromium browsers that still run Manifest V2 | [![Brave edition, ZIP file](https://img.shields.io/badge/Brave-ZIP-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.zip)<br>[![Brave edition, CRX file](https://img.shields.io/badge/Brave-CRX-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-chromium-mv2.crx) | [![Plus edition, ZIP file](https://img.shields.io/badge/Plus-ZIP-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.zip)<br>[![Plus edition, CRX file](https://img.shields.io/badge/Plus-CRX-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-chromium-mv2.crx) |
 | **Firefox** 128 or newer<br>and browsers based on it | [![Brave edition, ZIP file](https://img.shields.io/badge/Brave-ZIP-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-brave-firefox.zip)<br>[![Brave edition, XPI file](https://img.shields.io/badge/Brave-XPI-30343d?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.4/shields-brave-firefox.xpi) | [![Plus edition, on Firefox Add-ons](https://img.shields.io/badge/Plus-STORE-fb542b?style=for-the-badge)](https://addons.mozilla.org/firefox/addon/shields-plus/)<br>[![Plus edition, ZIP file](https://img.shields.io/badge/Plus-ZIP-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/latest/download/shields-plus-firefox.zip)<br>[![Plus edition, XPI file](https://img.shields.io/badge/Plus-XPI-fb542b?style=for-the-badge)](https://github.com/ksa402/brave-shields-full-engine/releases/download/v0.10.4/shields-plus-firefox.xpi) |
 
 **Firefox:** the Plus edition is also on [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/shields-plus/), Mozilla's own store. Its version there can be older than the one behind the button: [which should I take?](#firefox-store-or-github)
 
-Which file? Take the ZIP for Chrome, Edge, Opera and Vivaldi, the CRX if your Chromium browser accepts it, and the XPI for Firefox.
+Which one? In Chrome, the **Chrome Web Store** is the easiest: one click, and Chrome updates it by itself. Otherwise take the ZIP for Chrome, Edge, Opera and Vivaldi, the CRX if your Chromium browser accepts it, and the XPI for Firefox.
 
 - **ZIP**: unzip it and load the folder. Works in every Chromium browser.
 - **CRX**: for some Chromium browsers. **Don't just click it:** right-click the button, choose **Save link as**, then drag the saved file onto `chrome://extensions` with **Developer mode** on. A plain click makes the browser install it as if it came from a store, which ends in `CRX_REQUIRED_PROOF_MISSING`. Afterwards some browsers update it by themselves.
 - **XPI**: installs directly in Firefox. It's signed by Mozilla. Firefox's ZIP is the same without the signature, for testing: Firefox only loads it until it's closed.
 
 > [!NOTE]
-> **Google Chrome may refuse the `.crx` file, or turn the extension off after installing it**, because it isn't in the Chrome Web Store yet. I'm working on getting it there, and it may come with one of the next updates. Until then, use the zip in Chrome, with **Load unpacked**.
+> **The Plus edition is now on the [Chrome Web Store](https://chromewebstore.google.com/detail/shields-plus/jojbjklliagbenlkokfjmdaodcjoocjj).** Two things are left out there because of the store's rules: Twitch ad blocking, and new scriptlet rules from list updates, which come with each new version instead. New versions can arrive there later than here.
+>
+> For the full Plus edition or the Brave edition in Google Chrome, use the zip with **Load unpacked**. Chrome may refuse the `.crx` file, or turn the extension off after installing it.
 
 The packages are tested automatically in Chrome, Edge, Helium and Firefox. The other browsers are built on the same Chromium but aren't tested one by one. The first package needs Chromium 128 or newer, the second 110.
 
@@ -53,7 +55,11 @@ Install one edition, not both. Not sure which? **Brave** stays as close to Shiel
 
 Turn off any other content blocker first, then use the [download](#download) for your browser.
 
-**Chromium browsers**
+**Chrome, from the Chrome Web Store**
+
+Open [Shields Plus](https://chromewebstore.google.com/detail/shields-plus/jojbjklliagbenlkokfjmdaodcjoocjj) and click **Add to Chrome**. To Chrome it's another extension than a copy from GitHub, so remove that one first. Its settings don't come along: you can export them and import them again.
+
+**Chromium browsers, with the zip**
 
 1. Unzip it to a folder you'll keep, for example in Documents.
 2. Open `chrome://extensions` and turn on **Developer mode**.
@@ -86,8 +92,9 @@ New versions reach the store later. While the number there is lower, take the on
 
 ## Updates
 
-The extension looks for a new version on GitHub once a day and shows it in its panel. Click it to go to the download on GitHub. You can turn the check off in the settings.
+Copies from GitHub look for a new version there once a day and show it in the panel. Click it to go to the download. You can turn the check off in the settings. Copies from a store leave updates to the store.
 
+- **From the Chrome Web Store:** Chrome updates it by itself, once the store has the new version. The store has [![version](https://img.shields.io/chrome-web-store/v/jojbjklliagbenlkokfjmdaodcjoocjj?label=store)](https://chromewebstore.google.com/detail/shields-plus/jojbjklliagbenlkokfjmdaodcjoocjj) now, GitHub [![version](https://img.shields.io/github/v/release/ksa402/brave-shields-full-engine?label=newest)](https://github.com/ksa402/brave-shields-full-engine/releases/latest).
 - **Chromium browsers, with the zip:** download the new one, unzip it over the extension's folder, and press the reload button on the extension's card in `chrome://extensions`. Your settings are kept as long as the folder stays the same. If Chrome says it can't load a file or directory named `_metadata`, delete that folder inside the extension's folder and reload again: Chrome makes a new one.
 - **Chromium browsers, with the `.crx` file:** some browsers update it by themselves from 0.10.4 on, when they next look for updates. The **Update** button on `chrome://extensions`, in developer mode, does it right away. An older version needs the new file once: save it and drag it onto that page, and your settings are kept. Others, such as ungoogled-chromium, don't look for updates, so there you do that for every version.
 - **Firefox:** Firefox updates it by itself, once Mozilla has signed the new version. A copy from Firefox Add-ons gets its updates from there instead. If you loaded an older version from a zip, install the signed one once.
@@ -109,7 +116,7 @@ Filter lists don't wait for this. They update on their own every 24 hours. In th
 | Remove ads (promoted posts) on X / Twitter, with the rules in Brave's lists | ✅ | ✅ |
 | Hide cookie notices and "get our app" banners | ✅ | ✅ |
 | Close popunders, the ad tabs that open when you click anywhere | — | ✅ |
-| Block Twitch ads | — | ✅ |
+| Block Twitch ads (not in the Chrome Web Store version) | — | ✅ |
 | Block sites known for malware, with the URLhaus and uBlock rules in Brave's lists | ✅ | ✅ |
 | AdGuard and Peter Lowe lists | — | ⚪ |
 | A list of phishing sites | — | ⚪ |
@@ -284,7 +291,8 @@ Blocking came out about the same, and uBlock Origin was lighter on the page. Six
 - **The Google Search options depend on Google's page structure.** If Google changes it, they stop working until they're updated here.
 - **Twitch ad breaks aren't seamless.** The script switches to another stream for the break, so playback can freeze for some seconds and drop in quality. Twitch also changes its ads often, so expect it to fail at times.
 - **Opera** keeps extensions away from search results. For the Google Search options, open the extension's details and turn on **Allow access to search page results**.
-- Not on the Chrome Web Store, so in Chromium browsers a copy from the zip needs your click for a new version.
+- **The Chrome Web Store version** has no Twitch ad blocking, and new scriptlet rules only come with a new version, because of the store's rules.
+- **A copy from the zip**, in Chromium browsers, needs your click for a new version.
 
 ## Building
 
